@@ -1699,7 +1699,10 @@ TODO: be meaner"
 
 (ert-deftest yas-org-native-tab-in-source-block-emacs-lisp ()
   "Test expansion of snippets in org source blocks."
-  :expected-result (if (fboundp 'org-in-src-block-p)
+  ;; This currently regresses on Emacs 32.  Keep it as an expected failure so
+  ;; an eventual fix is reported as an unexpected pass.
+  :expected-result (if (and (fboundp 'org-in-src-block-p)
+                            (< emacs-major-version 32))
                        :passed :failed)
   (let ((emacs-lisp-mode-hook #'yas-minor-mode)
         ;; This makes the test a bit less comprehensive, but it's

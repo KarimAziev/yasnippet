@@ -7,7 +7,8 @@ ERROR_ON_WARN=nil
 
 LOAD_PATH=-L .
 
-ELFILES := yasnippet.el yasnippet-tests.el
+ELFILES := yasnippet.el yasnippet-tests.el \
+	yasnippet-extras.el yasnippet-extras-tests.el
 ELCFILES := $(ELFILES:.el=.elc)
 
 BYTECOMP_ERROR_ON_WARN := \
@@ -27,7 +28,8 @@ yasnippet-check: compile
 	$(EMACS) -Q --batch						\
 		$(LOAD_PATH)						\
 		-l yasnippet						\
-		-l yasnippet-tests						\
+		-l yasnippet-tests					\
+		-l yasnippet-extras-tests				\
 		--eval '(setq ert-batch-backtrace-right-margin 200)'	\
 		--eval '(ert-run-tests-batch-and-exit (quote $(SELECTOR)))'
 
@@ -35,7 +37,8 @@ interactive: compile
 	$(EMACS) -Q							\
 		$(LOAD_PATH)						\
 		-l yasnippet						\
-		-l yasnippet-tests						\
+		-l yasnippet-tests					\
+		-l yasnippet-extras-tests				\
 
 check: yasnippet-check
 
