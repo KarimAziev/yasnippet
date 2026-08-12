@@ -1,17 +1,16 @@
-;;; yasnippet.el --- Yet another snippet extension for Emacs -*- lexical-binding: t; -*-
+;;; yasnippet.el --- Yet another snippet extension for Emacs  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2008-2019 Free Software Foundation, Inc.
+;; Copyright (C) 2008-2025 Free Software Foundation, Inc.
 ;; Authors: pluskid <pluskid@gmail.com>,
 ;;          João Távora <joaotavora@gmail.com>,
 ;;          Noam Postavsky <npostavs@gmail.com>
 ;; Maintainer: Noam Postavsky <npostavs@gmail.com>
-;; Version: 0.14.0
-;; X-URL: https://github.com/joaotavora/yasnippet
+;; Version: 0.14.3
+;; X-URL: http://github.com/joaotavora/yasnippet
 ;; Keywords: convenience, emulation
-;; URL: https://github.com/joaotavora/yasnippet
-;; Package-Requires: ((cl-lib "1.0") (emacs "26.1") (eldoc "1.15.0"))
+;; URL: http://github.com/joaotavora/yasnippet
+;; Package-Requires: ((cl-lib "0.5") (emacs "24.4"))
 ;; EmacsWiki: YaSnippetMode
-
 
 ;; This program is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -133,9 +132,8 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'eldoc) ; Needed for 24. ; Needed for 23.4.
+(require 'eldoc) ; Needed for Emacs<25.
 (require 'easymenu)
-
 (require 'help-mode)
 
 (defvar yas--editing-template)
@@ -302,8 +300,8 @@ This affects `yas-insert-snippet' and `yas-visit-snippet-file'."
   :type 'boolean)
 
 (defcustom yas-choose-tables-first nil
-  "Whether to prompt user for tables first.
-If is non-nil, and multiple eligible snippet tables, do prompt.
+  "If non-nil, and multiple eligible snippet tables, prompts user for tables first.
+
 Otherwise, user chooses between the merging together of all
 eligible tables.
 
@@ -343,9 +341,9 @@ If non-nil insert region contents.  This can be overridden on a
 per-snippet basis.  A value of `cua' is considered equivalent to
 `?0' for backwards compatibility."
   :type '(choice (character :tag "Insert from register")
-          (const :tag "Insert region contents" t)
-          (const :tag "Don't insert anything" nil)
-          (const cua)))
+                 (const :tag "Insert region contents" t)
+                 (const :tag "Don't insert anything" nil)
+                 (const cua))) ; backwards compat
 
 (defcustom yas-good-grace t
   "If non-nil, don't raise errors in elisp evaluation.
@@ -423,28 +421,19 @@ The condition will respect the value of `yas-keymap-disable-hook'."
 
 (defvar yas-keymap
   (let ((map (make-sparse-keymap)))
-    (define-key map [(tab)]
-                (yas-filtered-definition
-                 'yas-next-field-or-maybe-expand))
-    (define-key map (kbd "TAB")
-                (yas-filtered-definition
-                 'yas-next-field-or-maybe-expand))
-    (define-key map [(shift tab)]
-                (yas-filtered-definition
-                 'yas-prev-field))
-    (define-key map [backtab]
-                (yas-filtered-definition
-                 'yas-prev-field))
-    (define-key map (kbd "C-g")
-                (yas-filtered-definition
-                 'yas-abort-snippet))
-                 ;; Yes, filters can be chained!
-    (define-key map (kbd "C-d")
-                (yas-filtered-definition
-                 yas-maybe-skip-and-clear-field))
-    (define-key map (kbd "DEL")
-                (yas-filtered-definition
-                 yas-maybe-clear-field))
+    ;; Modes should always bind to TAB instead of `tab', so as not to override
+    ;; bindings that should take higher precedence but which bind to `TAB`
+    ;; instead (relying on `function-key-map` to remap `tab` to TAB).
+    ;; If this causes problem because of another package that binds to `tab`,
+    ;; complain to that other package!
+    ;; (define-key map [tab]       (yas-filtered-definition 'yas-next-field-or-maybe-expand))
+    (define-key map (kbd "TAB")   (yas-filtered-definition 'yas-next-field-or-maybe-expand))
+    (define-key map [(shift tab)] (yas-filtered-definition 'yas-prev-field))
+    (define-key map [backtab]     (yas-filtered-definition 'yas-prev-field))
+    (define-key map (kbd "C-g")   (yas-filtered-definition 'yas-abort-snippet))
+    ;; Yes, filters can be chained!
+    (define-key map (kbd "C-d")   (yas-filtered-definition yas-maybe-skip-and-clear-field))
+    (define-key map (kbd "DEL")   (yas-filtered-definition yas-maybe-clear-field))
     map)
   "The active keymap while a snippet expansion is in progress.")
 
@@ -489,35 +478,35 @@ See also Info node `(elisp) Syntax Descriptors'.")
 
 (defvar yas-after-exit-snippet-hook
   '()
-  "Hooks to run after a snippet exited.
+  "Hook run after a snippet exited.
 
-The hooks will be run in an environment where some variables bound to
+The functions will be run in an environment where some variables bound to
 proper values:
 
 `yas-snippet-beg' : The beginning of the region of the snippet.
 
 `yas-snippet-end' : Similar to beg.
 
-Attention: These hooks are not run when exiting nested/stacked snippet
-expansion!")
+Attention: This hook is not run when exiting nested/stacked snippet expansion!")
 
 (defvar yas-before-expand-snippet-hook
   '()
-  "Hooks to run just before expanding a snippet.")
+  "Hook run just before expanding a snippet.")
 
 (defconst yas-not-string-or-comment-condition
-  '(if (let ((ppss (syntax-ppss)))
-         (or (nth 3 ppss) (nth 4 ppss)))
-       '(require-snippet-condition . force-in-comment)
-     t)
+  (lambda ()
+    (if (let ((ppss (syntax-ppss)))
+          (or (nth 3 ppss) (nth 4 ppss)))
+        '(require-snippet-condition . force-in-comment)
+      t))
   "Disables snippet expansion in strings and comments.
 To use, set `yas-buffer-local-condition' to this value.")
 
 (defcustom yas-buffer-local-condition t
   "Snippet expanding condition.
 
-This variable is a Lisp form which is evaluated every time a
-snippet expansion is attempted:
+This variable is either a Lisp function (called with no arguments)
+or a Lisp form.  It is evaluated every time a snippet expansion is attempted:
 
     * If it evaluates to nil, no snippets can be expanded.
 
@@ -555,12 +544,13 @@ inside comments, in `python-mode' only, with the exception of
 snippets returning the symbol `force-in-comment' in their
 conditions.
 
- (add-hook \\='python-mode-hook
-           (lambda ()
-              (setq yas-buffer-local-condition
-                    \\='(if (python-syntax-comment-or-string-p)
-                         \\='(require-snippet-condition . force-in-comment)
-                       t))))"
+    (add-hook \\='python-mode-hook
+              (lambda ()
+                (setq yas-buffer-local-condition
+                      (lambda ()
+                        (if (python-syntax-comment-or-string-p)
+                            \\='(require-snippet-condition . force-in-comment)
+                          t)))))"
   :type
   `(choice
     (const :tag "Disable snippet expansion inside strings and comments"
@@ -571,11 +561,12 @@ conditions.
     sexp))
 
 (defcustom yas-keymap-disable-hook nil
-  "List of functions to control `yas-keymap' bindings.
-The `yas-keymap' bindings are disabled if any function in this list returns
-non-nil.
+  "Abnormal hook run to decide when `yas-keymap' bindings are enabled.
+The bindings are disabled whenever any function in this list returns non-nil.
 This is useful to control whether snippet navigation bindings
-override bindings from other packages (e.g., `company-mode')."
+override bindings from other packages (e.g., `company-mode').
+This is run (several times) every time we perform a key lookup, so
+it has to be fast."
   :type 'hook)
 
 (defcustom yas-overlay-priority 100
@@ -597,8 +588,6 @@ can be useful."
 
 ;;; Internal variables
 
-(defconst yas--version "0.14.0")
-
 (defvar yas--menu-table (make-hash-table)
   "A hash table of MAJOR-MODE symbols to menu keymaps.")
 
@@ -607,11 +596,11 @@ can be useful."
   "List of characters which *might* need to be escaped.")
 
 (defconst yas--field-regexp
-  "\\${\\([0-9]+:\\)?\\([^}]*\\)}"
+  "${\\([0-9]+:\\)?\\([^}]*\\)}"
   "A regexp to *almost* recognize a field.")
 
 (defconst yas--multi-dollar-lisp-expression-regexp
-  "\\$+[ \t\n]*\\(([^)]*)\\)"
+  "$+[ \t\n]*\\(([^)]*)\\)"
   "A regexp to *almost* recognize a \"$(...)\" expression.")
 
 (defconst yas--backquote-lisp-expression-regexp
@@ -619,49 +608,15 @@ can be useful."
   "A regexp to recognize a \"\\=`lisp-expression\\=`\" expression." )
 
 (defconst yas--transform-mirror-regexp
-  "\\${\\(?:\\([0-9]+\\):\\)?\\$\\([ \t\n]*([^}]*\\)"
+  "${\\(?:\\([0-9]+\\):\\)?$\\([ \t\n]*([^}]*\\)"
   "A regexp to *almost* recognize a mirror with a transform.")
 
 (defconst yas--simple-mirror-regexp
-  "\\$\\([0-9]+\\)"
+  "$\\([0-9]+\\)"
   "A regexp to recognize a simple mirror.")
 
 (defvar yas--snippet-id-seed 0
   "Contains the next id for a snippet.")
-
-(defvar yas--original-auto-fill-function nil
-  "The original value of `auto-fill-function'.")
-(make-variable-buffer-local 'yas--original-auto-fill-function)
-
-(defvar yas--watch-auto-fill-backtrace nil)
-
-(defun yas--watch-auto-fill (sym newval op _where)
-  (when (and (or (and (eq sym 'yas--original-auto-fill-function)
-                      (null newval)
-                      (eq auto-fill-function 'yas--auto-fill))
-                 (and (eq sym 'auto-fill-function)
-                      (eq newval 'yas--auto-fill)
-                      (null yas--original-auto-fill-function)))
-             (null yas--watch-auto-fill-backtrace)
-             (fboundp 'backtrace-frames) ; Suppress compiler warning.
-             ;; If we're about to change `auto-fill-function' too,
-             ;; it's okay (probably).
-             (not (and (eq op 'makunbound)
-                       (not (eq (default-value 'auto-fill-function)
-                                'yas--auto-fill))
-                       (cl-member 'kill-all-local-variables
-                                  (backtrace-frames 'yas--watch-auto-fill)
-                                  :key (lambda (frame)
-                                         (nth 1 frame))))))
-    (setq yas--watch-auto-fill-backtrace
-          (backtrace-frames 'yas--watch-auto-fill))))
-
-;; Try to get more info on #873/919 (this only works for Emacs 26+).
-(when (fboundp 'add-variable-watcher)
-  (add-variable-watcher 'yas--original-auto-fill-function
-                        #'yas--watch-auto-fill)
-  (add-variable-watcher 'auto-fill-function
-                        #'yas--watch-auto-fill))
 
 (defun yas--snippet-next-id ()
   (let ((id yas--snippet-id-seed))
@@ -696,7 +651,12 @@ expanded.")
 
 (defvar yas-minor-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map [(tab)]     yas-maybe-expand)
+    ;; Modes should always bind to TAB instead of `tab', so as not to override
+    ;; bindings that should take higher precedence but which bind to `TAB`
+    ;; instead (relying on `function-key-map` to remap `tab` to TAB).
+    ;; If this causes problem because of another package that binds to `tab`,
+    ;; complain to that other package!
+    ;;(define-key map [tab]     yas-maybe-expand)
     (define-key map (kbd "TAB") yas-maybe-expand)
     (define-key map "\C-c&\C-s" #'yas-insert-snippet)
     (define-key map "\C-c&\C-n" #'yas-new-snippet)
@@ -705,8 +665,8 @@ expanded.")
   "The keymap used when `yas-minor-mode' is active.")
 
 (easy-menu-define yas--minor-mode-menu
-  yas-minor-mode-map
-  "Menu used when `yas-minor-mode' is active."
+      yas-minor-mode-map
+      "Menu used when `yas-minor-mode' is active."
   '("YASnippet" :visible yas-use-menu
     "----"
     ["Expand trigger" yas-expand
@@ -721,114 +681,86 @@ expanded.")
     ("Snippet menu behaviour"
      ["Visit snippets" (setq yas-visit-from-menu t)
       :help "Visit snippets from the menu"
-      :active t
-      :style radio
-      :selected yas-visit-from-menu]
+      :active t :style radio   :selected yas-visit-from-menu]
      ["Expand snippets" (setq yas-visit-from-menu nil)
       :help "Expand snippets from the menu"
-      :active t
-      :style radio
-      :selected (not yas-visit-from-menu)]
+      :active t :style radio :selected (not yas-visit-from-menu)]
      "----"
      ["Show all known modes" (setq yas-use-menu 'full)
       :help "Show one snippet submenu for each loaded table"
-      :active t
-      :style radio
-      :selected (eq yas-use-menu 'full)]
+      :active t :style radio   :selected (eq yas-use-menu 'full)]
      ["Abbreviate according to current mode" (setq yas-use-menu 'abbreviate)
       :help "Show only snippet submenus for the current active modes"
-      :active t
-      :style radio
-      :selected (eq yas-use-menu 'abbreviate)])
+      :active t :style radio   :selected (eq yas-use-menu 'abbreviate)])
     ("Indenting"
      ["Auto" (setq yas-indent-line 'auto)
       :help "Indent each line of the snippet with `indent-according-to-mode'"
-      :active t
-      :style radio
-      :selected (eq yas-indent-line 'auto)]
+      :active t :style radio   :selected (eq yas-indent-line 'auto)]
      ["Fixed" (setq yas-indent-line 'fixed)
       :help "Indent the snippet to the current column"
-      :active t
-      :style radio
-      :selected (eq yas-indent-line 'fixed)]
+      :active t :style radio   :selected (eq yas-indent-line 'fixed)]
      ["None" (setq yas-indent-line 'none)
       :help "Don't apply any particular snippet indentation after expansion"
-      :active t
-      :style radio
-      :selected
-      (not (member yas-indent-line '(fixed auto)))]
+      :active t :style radio   :selected (not (member yas-indent-line '(fixed auto)))]
      "----"
      ["Also auto indent first line" (setq yas-also-auto-indent-first-line
                                           (not yas-also-auto-indent-first-line))
       :help "When auto-indenting also, auto indent the first line menu"
       :active (eq yas-indent-line 'auto)
-      :style toggle
-      :selected yas-also-auto-indent-first-line])
+      :style toggle :selected yas-also-auto-indent-first-line]
+     )
     ("Prompting method"
      ["System X-widget" (setq yas-prompt-functions
                               (cons #'yas-x-prompt
                                     (remove #'yas-x-prompt
                                             yas-prompt-functions)))
-      :help
-      "Use your windowing system's (gtk, mac, windows, etc...) default menu"
-      :active t
-      :style radio
-      :selected (eq (car yas-prompt-functions)
-                    #'yas-x-prompt)]
+      :help "Use your windowing system's (gtk, mac, windows, etc...) default menu"
+      :active t :style radio   :selected (eq (car yas-prompt-functions)
+                                             #'yas-x-prompt)]
      ["Dropdown-list" (setq yas-prompt-functions
                             (cons #'yas-dropdown-prompt
                                   (remove #'yas-dropdown-prompt
                                           yas-prompt-functions)))
       :help "Use a special dropdown list"
-      :active t
-      :style radio
-      :selected (eq (car yas-prompt-functions)
-                    #'yas-dropdown-prompt)]
+      :active t :style radio   :selected (eq (car yas-prompt-functions)
+                                             #'yas-dropdown-prompt)]
      ["Ido" (setq yas-prompt-functions
                   (cons #'yas-ido-prompt
                         (remove #'yas-ido-prompt
                                 yas-prompt-functions)))
       :help "Use an ido-style minibuffer prompt"
-      :active t
-      :style radio
-      :selected (eq (car yas-prompt-functions)
-                    #'yas-ido-prompt)]
+      :active t :style radio   :selected (eq (car yas-prompt-functions)
+                                             #'yas-ido-prompt)]
      ["Completing read" (setq yas-prompt-functions
                               (cons #'yas-completing-prompt
                                     (remove #'yas-completing-prompt
                                             yas-prompt-functions)))
       :help "Use a normal minibuffer prompt"
-      :active t
-      :style radio
-      :selected (eq (car yas-prompt-functions)
-                    #'yas-completing-prompt)])
+      :active t :style radio   :selected (eq (car yas-prompt-functions)
+                                             #'yas-completing-prompt)]
+     )
     ("Misc"
      ["Wrap region in exit marker"
       (setq yas-wrap-around-region
             (not yas-wrap-around-region))
-      :help
-      "If non-nil automatically wrap the selected text in the $0 snippet exit"
-      :style toggle
-      :selected yas-wrap-around-region]
+      :help "If non-nil automatically wrap the selected text in the $0 snippet exit"
+      :style toggle :selected yas-wrap-around-region]
      ["Allow stacked expansions "
       (setq yas-triggers-in-field
             (not yas-triggers-in-field))
-      :help
-      "If non-nil allow snippets to be triggered inside other snippet fields"
-      :style toggle
-      :selected yas-triggers-in-field]
+      :help "If non-nil allow snippets to be triggered inside other snippet fields"
+      :style toggle :selected yas-triggers-in-field]
      ["Revive snippets on undo "
       (setq yas-snippet-revival
             (not yas-snippet-revival))
       :help "If non-nil allow snippets to become active again after undo"
-      :style toggle
-      :selected yas-snippet-revival]
+      :style toggle :selected yas-snippet-revival]
      ["Good grace "
       (setq yas-good-grace
             (not yas-good-grace))
       :help "If non-nil don't raise errors in bad embedded elisp in snippets"
-      :style toggle
-      :selected yas-good-grace])
+      :style toggle :selected yas-good-grace]
+     )
     "----"
     ["Load snippets..."  yas-load-directory
      :help "Load snippets from a specific directory"]
@@ -838,7 +770,7 @@ expanded.")
      :help "Display some information about YASnippet"]))
 
 (define-obsolete-variable-alias 'yas-extra-modes 'yas--extra-modes "0.9.1")
-(defvar yas--extra-modes nil
+(defvar yas--extra-modes nil            ;FIXME: Use `defvar-local'?
   "An internal list of modes for which to also lookup snippets.
 
 This variable probably makes more sense as buffer-local, so
@@ -848,7 +780,7 @@ ensure your use `make-local-variable' when you set it.")
   "A hash table of mode symbols to `yas--table' objects.")
 
 (defvar yas--parents (make-hash-table)
-  "A hash table of mode symbols do lists of direct parent mode symbols.
+  "A hash table of mode symbols to lists of direct parent mode symbols.
 
 This list is populated when reading the \".yas-parents\" files
 found when traversing snippet directories with
@@ -880,53 +812,87 @@ which decides on the snippet to expand.")
                      yas--direct-keymaps))
            yas--tables))
 
+(defalias 'yas--merge-ordered-lists
+  (if (fboundp 'merge-ordered-lists)    ;Emacs≥30.
+      #'merge-ordered-lists
+    (lambda (lists)
+      (setq lists (delq nil lists))
+      (if (null (cdr lists)) (car lists) ;Common case.
+        (delete-dups (apply #'append
+                            ;; Prevent sharing the tail.
+                            (append lists '(()) )))))))
+
+(defun yas--flush-all-parents (mode)
+  (if (get mode 'yas--all-parents)
+      (put mode 'yas--all-parents nil)))
+
+(defun yas--all-parents (mode)
+  "Like `derived-mode-all-parents' but obeying `yas--parents'."
+  (or (get mode 'yas--all-parents) ;; FIXME: Use `with-memoization'?
+      (progn
+        (put mode 'yas--all-parents (list mode)) ;; Stop inf-loop with cycles.
+        (let ((all-parents
+               (if (fboundp 'derived-mode-all-parents)
+                   (let* ((ap (derived-mode-all-parents mode))
+                          (extras
+                           (mapcar (lambda (parent)
+                                     (yas--merge-ordered-lists
+                                      (mapcar #'yas--all-parents
+                                              (gethash parent yas--parents))))
+                                   ap)))
+                     (cl-assert (eq mode (car ap)))
+                     (cons mode
+                           (yas--merge-ordered-lists
+                            (cons (if (eq mode 'fundamental-mode) ()
+                                    (append (cdr ap) '(fundamental-mode)))
+                                  extras))))
+                 (delete-dups
+                  (cons mode
+                        (yas--merge-ordered-lists
+                         (mapcar #'yas--all-parents
+                                 (remq nil
+                                       `(,(or (get mode 'derived-mode-parent)
+                                              ;; Consider `fundamental-mode'
+                                              ;; as ultimate ancestor.
+                                              'fundamental-mode)
+                                         ,(let ((alias (symbol-function mode)))
+                                            (when (symbolp alias) alias))
+                                         ,@(get mode 'derived-mode-extra-parents)
+                                         ,@(gethash mode yas--parents))))))))))
+          (dolist (parent all-parents)
+            (cl-pushnew mode (get parent 'yas--cached-children)))
+          (put mode 'yas--all-parents all-parents)))))
+
 (defun yas--modes-to-activate (&optional mode)
   "Compute list of mode symbols that are active for `yas-expand' and friends."
-  (defvar yas--dfs)        ;We rely on dynbind.  We could use `letrec' instead!
-  (let* ((explored (if mode (list mode) ; Building up list in reverse.
-                     (cons major-mode (reverse yas--extra-modes))))
-         (yas--dfs
-          (lambda (mode)
-            (cl-loop for neighbour
-                     in (cl-list* (or (get mode 'derived-mode-parent)
-                                      ;; Consider `fundamental-mode'
-                                      ;; as ultimate ancestor.
-                                      'fundamental-mode)
-                                  ;; NOTE: `fboundp' check is redundant
-                                  ;; since Emacs 24.4.
-                                  (and (fboundp mode) (symbol-function mode))
-                                  (gethash mode yas--parents))
-                     when (and neighbour
-                               (not (memq neighbour explored))
-                               (symbolp neighbour))
-                     do (push neighbour explored)
-                     (funcall yas--dfs neighbour)))))
-    (mapc yas--dfs explored)
-    (nreverse explored)))
+  (let* ((modes
+          (delete-dups
+           (remq nil `(,@(unless mode yas--extra-modes)
+                       ,(or mode major-mode)
+                       ;; FIXME: Alternative major modes should use
+                       ;; `derived-mode-add-parents', but until that
+                       ;; becomes common, use `major-mode-remap-alist'
+                       ;; as a crutch to supplement the mode hierarchy.
+                       ,(and (boundp 'major-mode-remap-alist)
+                             (car (rassq (or mode major-mode)
+                                         major-mode-remap-alist))))))))
+    (yas--merge-ordered-lists
+     (mapcar #'yas--all-parents modes))))
 
 (defvar yas-minor-mode-hook nil
   "Hook run when `yas-minor-mode' is turned on.")
 
 (defun yas--auto-fill-wrapper ()
-  (when (and auto-fill-function
-             (not (eq auto-fill-function #'yas--auto-fill)))
-    (setq yas--original-auto-fill-function auto-fill-function)
-    (setq auto-fill-function #'yas--auto-fill)))
+  (when auto-fill-function ;Turning the mode ON.
+    ;; (cl-assert (local-variable-p 'auto-fill-function))
+    (add-function :around (local 'auto-fill-function) #'yas--auto-fill)))
 
 ;;;###autoload
 (define-minor-mode yas-minor-mode
-  "Toggle YASnippet mode.
+  "YASnippet minor mode.
 
 When YASnippet mode is enabled, `yas-expand', normally bound to
-the TAB key, expands snippets of code depending on the major
-mode.
-
-With no argument, this command toggles the mode.
-positive prefix argument turns on the mode.
-Negative prefix argument turns off the mode.
-
-Key bindings:
-\\{yas-minor-mode-map}"
+the TAB key, expands snippets of code depending on the major mode."
   :lighter " yas" ;; The indicator for the mode line.
   (cond ((and yas-minor-mode (featurep 'yasnippet))
          ;; Install the direct keymaps in `emulation-mode-map-alists'
@@ -954,8 +920,8 @@ Key bindings:
          ;; auto-fill handler.
          (remove-hook 'post-command-hook #'yas--post-command-handler t)
          (remove-hook 'auto-fill-mode-hook #'yas--auto-fill-wrapper)
-         (when (local-variable-p 'yas--original-auto-fill-function)
-           (setq auto-fill-function yas--original-auto-fill-function))
+         (when (local-variable-p 'auto-fill-function)
+           (remove-function (local 'auto-fill-function) #'yas--auto-fill))
          (setq emulation-mode-map-alists
                (remove 'yas--direct-keymaps emulation-mode-map-alists)))))
 
@@ -965,13 +931,8 @@ Key bindings:
 The function can be called in the hook of a minor mode to
 activate snippets associated with that mode."
   (interactive
-   (let (modes
-         symbol)
-     (maphash (lambda (k _)
-                (setq modes (cons (list k) modes)))
-              yas--parents)
-     (setq symbol (completing-read
-                   "Activate mode: " modes nil t))
+   (let ((symbol (completing-read
+                  "Activate mode: " yas--parents nil t)))
      (list
       (when (not (string= "" symbol))
         (intern symbol)))))
@@ -985,9 +946,8 @@ activate snippets associated with that mode."
    (list (intern
           (completing-read
            "Deactivate mode: " (mapcar #'list yas--extra-modes) nil t))))
-  (set (make-local-variable 'yas--extra-modes)
-       (remove mode
-               yas--extra-modes)))
+  (setq-local yas--extra-modes
+              (remove mode yas--extra-modes)))
 
 (defun yas-temp-buffer-p (&optional buffer)
   (eq (aref (buffer-name buffer) 0) ?\s))
@@ -999,20 +959,10 @@ activate snippets associated with that mode."
 Functions are called with no argument, and should return non-nil to prevent
 `yas-global-mode' from enabling yasnippet in this buffer.
 
-In Emacsen < 24, this variable is buffer-local.  Because
-`yas-minor-mode-on' is called by `yas-global-mode' after
-executing the buffer's major mode hook, setting this variable
-there is an effective way to define exceptions to the \"global\"
-activation behaviour.
-
-In Emacsen >= 24, only the global value is used.  To define
+Only the global value is used.  To define
 per-mode exceptions to the \"global\" activation behaviour, call
 `yas-minor-mode' with a negative argument directily in the major
-mode's hook.")
-(unless (> emacs-major-version 23)
-  (with-no-warnings
-    (make-variable-buffer-local 'yas-dont-activate)))
-
+mode's hook.") ;; FIXME: Why do we say "Only the global value is used"?
 
 (defun yas-minor-mode-on ()
   "Turn on YASnippet minor mode.
@@ -1040,7 +990,7 @@ Honour `yas-dont-activate-functions', which see."
 ;;; Major mode stuff
 
 (defvar yas--font-lock-keywords
-  (append '(("^#.*$" . font-lock-comment-face))
+  (append '(("^#.*$" (0 'font-lock-comment-face)))
           (with-temp-buffer
             (let ((prog-mode-hook nil)
                   (emacs-lisp-mode-hook nil))
@@ -1051,14 +1001,14 @@ Honour `yas-dont-activate-functions', which see."
                 (cadr font-lock-keywords)
               font-lock-keywords))
           '(("\\$\\([0-9]+\\)"
-             (0 font-lock-keyword-face)
-             (1 font-lock-string-face t))
+             (0 'font-lock-keyword-face)
+             (1 'font-lock-string-face t))
             ("\\${\\([0-9]+\\):?"
-             (0 font-lock-keyword-face)
-             (1 font-lock-warning-face t))
-            ("\\(\\$(\\)" 1 font-lock-preprocessor-face)
+             (0 'font-lock-keyword-face)
+             (1 'font-lock-warning-face t))
+            ("\\(\\$(\\)" 1 'font-lock-preprocessor-face)
             ("}"
-             (0 font-lock-keyword-face)))))
+             (0 'font-lock-keyword-face)))))
 
 (defvar snippet-mode-map
   (let ((map (make-sparse-keymap)))
@@ -1068,13 +1018,10 @@ Honour `yas-dont-activate-functions', which see."
       (cons "Snippet"
             (mapcar #'(lambda (ent)
                         (when (nth 2 ent)
-                          (define-key map (nth 2 ent)
-                                      (nth 1 ent)))
-                        (vector (nth 0 ent)
-                                (nth 1 ent) t))
+                          (define-key map (nth 2 ent) (nth 1 ent)))
+                        (vector (nth 0 ent) (nth 1 ent) t))
                     '(("Load this snippet" yas-load-snippet-buffer "\C-c\C-l")
-                      ("Load and quit window"
-                       yas-load-snippet-buffer-and-close "\C-c\C-c")
+                      ("Load and quit window" yas-load-snippet-buffer-and-close "\C-c\C-c")
                       ("Try out this snippet" yas-tryout-snippet "\C-c\C-t")))))
     map)
   "The keymap used when `snippet-mode' is active.")
@@ -1082,23 +1029,13 @@ Honour `yas-dont-activate-functions', which see."
 
 
 ;;;###autoload(autoload 'snippet-mode "yasnippet" "A mode for editing yasnippets" t nil)
-(eval-and-compile
-  (if (fboundp 'prog-mode)
-      ;; `prog-mode' is new in 24.1.
-      (define-derived-mode snippet-mode prog-mode "Snippet"
-        "A mode for editing yasnippets"
-        (setq font-lock-defaults '(yas--font-lock-keywords))
-        (set (make-local-variable 'require-final-newline) nil)
-        (set (make-local-variable 'comment-start) "#")
-        (set (make-local-variable 'comment-start-skip) "#+[\t ]*")
-        (add-hook 'after-save-hook #'yas-maybe-load-snippet-buffer nil t))
-    (define-derived-mode snippet-mode fundamental-mode "Snippet"
-      "A mode for editing yasnippets"
-      (setq font-lock-defaults '(yas--font-lock-keywords))
-      (set (make-local-variable 'require-final-newline) nil)
-      (set (make-local-variable 'comment-start) "#")
-      (set (make-local-variable 'comment-start-skip) "#+[\t ]*")
-      (add-hook 'after-save-hook #'yas-maybe-load-snippet-buffer nil t))))
+(define-derived-mode snippet-mode prog-mode "Snippet"
+  "A mode for editing yasnippets"
+  (setq font-lock-defaults '(yas--font-lock-keywords))
+  (setq-local require-final-newline nil)
+  (setq-local comment-start "#")
+  (setq-local comment-start-skip "#+[\t ]*")
+  (add-hook 'after-save-hook #'yas-maybe-load-snippet-buffer nil t))
 
 (defun yas-snippet-mode-buffer-p ()
   "Return non-nil if current buffer should be in `snippet-mode'.
@@ -1292,8 +1229,7 @@ keybinding)."
   (let ((name (yas--template-name template))
         (key (yas--template-key template))
         (keybinding (yas--template-keybinding template))
-        (_menu-binding-pair (yas--template-menu-binding-pair-get-create
-                             template)))
+        (_menu-binding-pair (yas--template-menu-binding-pair-get-create template)))
     (dolist (k (remove nil (list key keybinding)))
       (puthash name
                template
@@ -1303,10 +1239,9 @@ keybinding)."
                             (make-hash-table :test 'equal)
                             (yas--table-hash table))))
       (when (vectorp k)
-        (define-key (yas--table-direct-keymap table) k
-                    yas-maybe-expand-from-keymap)))
+        (define-key (yas--table-direct-keymap table) k yas-maybe-expand-from-keymap)))
 
-;; Update TABLE's `yas--table-uuidhash'
+    ;; Update TABLE's `yas--table-uuidhash'
     (puthash (yas--template-uuid template)
              template
              (yas--table-uuidhash table))))
@@ -1329,19 +1264,17 @@ Return TEMPLATE."
 
 (defun yas--update-template-menu (table template)
   "Update every menu-related for TEMPLATE."
-  (let ((menu-binding-pair (yas--template-menu-binding-pair-get-create
-                            template))
+  (let ((menu-binding-pair (yas--template-menu-binding-pair-get-create template))
         (key (yas--template-key template))
         (keybinding (yas--template-keybinding template)))
-        ;; The snippet might have changed name or keys, so update
-        ;; user-visible strings
-        ;;
-    (unless (eq (cdr menu-binding-pair) :none)
-    ;; the menu item name
+    ;; The snippet might have changed name or keys, so update
+    ;; user-visible strings
     ;;
-      (setf (cl-cadar menu-binding-pair)
-            (yas--template-name template))
-            ;; the :keys information (also visible to the user)
+    (unless (eq (cdr menu-binding-pair) :none)
+      ;; the menu item name
+      ;;
+      (setf (cl-cadar menu-binding-pair) (yas--template-name template))
+      ;; the :keys information (also visible to the user)
       (setf (cl-getf (cdr (car menu-binding-pair)) :keys)
             (or (and keybinding (key-description keybinding))
                 (and key (concat key yas-trigger-symbol))))))
@@ -1351,28 +1284,27 @@ Return TEMPLATE."
                                         (mapcar #'yas--table-mode
                                                 (yas--table-parents table))))
           (group (yas--template-group template)))
-          ;; Remove from menu keymap
-          ;;
+      ;; Remove from menu keymap
+      ;;
       (cl-assert menu-keymap)
       (yas--delete-from-keymap menu-keymap (yas--template-uuid template))
 
-;; Add necessary subgroups as necessary.
-;;
+      ;; Add subgroups as necessary.
+      ;;
       (dolist (subgroup group)
-        (let ((subgroup-keymap (lookup-key menu-keymap (vector (make-symbol
-                                                                subgroup)))))
+        (let ((subgroup-keymap (lookup-key menu-keymap (vector (make-symbol subgroup)))))
           (unless (and subgroup-keymap
                        (keymapp subgroup-keymap))
             (setq subgroup-keymap (make-sparse-keymap))
             (define-key menu-keymap (vector (make-symbol subgroup))
-                        `(menu-item ,subgroup ,subgroup-keymap)))
+              `(menu-item ,subgroup ,subgroup-keymap)))
           (setq menu-keymap subgroup-keymap)))
 
-;; Add this entry to the keymap
-;;
+      ;; Add this entry to the keymap
+      ;;
       (define-key menu-keymap
-                  (vector (make-symbol (yas--template-uuid template)))
-                  (car (yas--template-menu-binding-pair template))))))
+        (vector (make-symbol (yas--template-uuid template)))
+        (car (yas--template-menu-binding-pair template))))))
 
 (defun yas--namehash-templates-alist (namehash)
   "Return NAMEHASH as an alist."
@@ -1390,18 +1322,17 @@ string and TEMPLATE is a `yas--template' structure."
   (let* ((keyhash (yas--table-hash table))
          (namehash (and keyhash (gethash key keyhash))))
     (when namehash
-      (yas--filter-templates-by-condition (yas--namehash-templates-alist
-                                           namehash)))))
+      (yas--filter-templates-by-condition (yas--namehash-templates-alist namehash)))))
 
 
 ;;; Filtering/condition logic
 
-(defun yas--eval-condition (condition)
+(defun yas--funcall-condition (fun &rest args)
   (condition-case err
       (save-excursion
         (save-restriction
           (save-match-data
-            (eval condition))))
+            (apply fun args))))
     (error (progn
              (yas--message 1 "Error in condition evaluation: %s"
                            (error-message-string err))
@@ -1429,10 +1360,13 @@ This function implements the rules described in
 conditions to filter out potential expansions."
   (if (eq 'always yas-buffer-local-condition)
       'always
-    (let ((local-condition (or (and (consp yas-buffer-local-condition)
-                                    (yas--eval-condition
-                                     yas-buffer-local-condition))
-                               yas-buffer-local-condition)))
+    (let ((local-condition
+           (or (cond
+                ((functionp yas-buffer-local-condition)
+                 (yas--funcall-condition yas-buffer-local-condition))
+                ((consp yas-buffer-local-condition)
+                 (yas--funcall-condition #'eval yas-buffer-local-condition t)))
+               yas-buffer-local-condition)))
       (when local-condition
         (if (eq local-condition t)
             t
@@ -1444,7 +1378,7 @@ conditions to filter out potential expansions."
 (defun yas--template-can-expand-p (condition requirement)
   "Evaluate CONDITION and REQUIREMENT and return a boolean."
   (let* ((result (or (null condition)
-                     (yas--eval-condition condition))))
+                     (yas--funcall-condition #'eval condition t))))
     (cond ((eq requirement t)
            result)
           (t
@@ -1475,10 +1409,10 @@ Returns (TEMPLATES START END). This function respects
       (while (and methods
                   (not templates))
         (unless (eq method (car methods))
-        ;; TRICKY: `eq'-ness test means we can only be here if
-        ;; `method' is a function that returned `again', and hence
-        ;; don't revert back to original position as per
-        ;; `yas-key-syntaxes'.
+          ;; TRICKY: `eq'-ness test means we can only be here if
+          ;; `method' is a function that returned `again', and hence
+          ;; don't revert back to original position as per
+          ;; `yas-key-syntaxes'.
           (goto-char original))
         (setq method (car methods))
         (cond ((stringp method)
@@ -1490,8 +1424,7 @@ Returns (TEMPLATES START END). This function respects
                  (setq methods (cdr methods))))
               (t
                (setq methods (cdr methods))
-               (yas--warning "Invalid element `%s' in `yas-key-syntaxes'"
-                             method)))
+               (yas--warning "Invalid element `%s' in `yas-key-syntaxes'" method)))
         (let ((possible-key (buffer-substring-no-properties (point) original)))
           (save-excursion
             (goto-char original)
@@ -1506,8 +1439,7 @@ Returns (TEMPLATES START END). This function respects
   "Get trigger keys of all active snippets in TABLE."
   (let ((acc))
     (maphash #'(lambda (key namehash)
-                 (when (yas--filter-templates-by-condition
-                        (yas--namehash-templates-alist namehash))
+                 (when (yas--filter-templates-by-condition (yas--namehash-templates-alist namehash))
                    (push key acc)))
              (yas--table-hash table))
     acc))
@@ -1521,7 +1453,7 @@ Returns (TEMPLATES START END). This function respects
 (defun yas--remove-misc-free-from-undo (old-undo-list)
   "Tries to work around Emacs Bug#30931.
 Helper function for `yas--save-restriction-and-widen'."
-  ;; If Bug#30931 is unfixed, we get (#<Lisp_Misc_Free> . INTEGER)
+  ;; If Bug#30931 is unfixed (Emacs<26.2), we get (#<Lisp_Misc_Free> . INTEGER)
   ;; entries in the undo list.  If we call `type-of' on the
   ;; Lisp_Misc_Free object then Emacs aborts, so try to find it by
   ;; checking that its type is none of the expected ones.
@@ -1545,15 +1477,16 @@ Helper function for `yas--save-restriction-and-widen'."
 
 (defmacro yas--save-restriction-and-widen (&rest body)
   "Equivalent to (save-restriction (widen) BODY).
-Also tries to work around Emacs Bug#30931."
+Also tries to work around Emacs Bug#30931, fixed in Emacs-26.2."
   (declare (debug (body)) (indent 0))
-  ;; Disable garbage collection, since it could cause an abort.
-  `(let ((gc-cons-threshold most-positive-fixnum)
-         (old-undo-list buffer-undo-list))
-     (prog1 (save-restriction
-              (widen)
-              ,@body)
-       (yas--remove-misc-free-from-undo old-undo-list))))
+  (let ((main `(save-restriction (widen) ,@body)))
+    (if (< emacs-major-version 27)
+        ;; Disable garbage collection, since it could cause an abort.
+        `(let ((gc-cons-threshold most-positive-fixnum)
+               (old-undo-list buffer-undo-list))
+           (prog1 ,main
+            (yas--remove-misc-free-from-undo old-undo-list)))
+      main)))
 
 (defun yas--eval-for-string (form)
   "Evaluate FORM and convert the result to string."
@@ -1563,7 +1496,7 @@ Also tries to work around Emacs Bug#30931."
         (save-excursion
           (yas--save-restriction-and-widen
             (save-match-data
-              (let ((result (eval form)))
+              (let ((result (eval form t)))
                 (when result
                   (format "%s" result))))))
       ((debug error) (error-message-string oops)))))
@@ -1572,21 +1505,21 @@ Also tries to work around Emacs Bug#30931."
   (yas--safely-call-fun (apply-partially #'eval form)))
 
 (defun yas--read-lisp (string &optional nil-on-error)
-  "Read STRING as a elisp expression and return it.
+  "Read STRING as an Elisp expression and return it.
 
 In case STRING in an invalid expression and NIL-ON-ERROR is nil,
 return an expression that when evaluated will issue an error."
   (condition-case err
       (read string)
     (error (and (not nil-on-error)
-                `(error (error-message-string ,err))))))
+                `(error (error-message-string ',err))))))
 
 (defun yas--read-keybinding (keybinding)
   "Read KEYBINDING as a snippet keybinding, return a vector."
   (when (and keybinding
              (not (string-match "keybinding" keybinding)))
     (condition-case err
-        (let ((res (or (and (string-match "^\\[.*\\]$" keybinding)
+        (let ((res (or (and (string-match "\\`\\[.*\\]\\'" keybinding)
                             (read keybinding))
                        (read-kbd-macro keybinding 'need-vector))))
           res)
@@ -1670,7 +1603,6 @@ Here's a list of currently recognized directives:
                     (file-name-nondirectory file)))
          (key nil)
          template
-         bound
          condition
          (group (and file
                      (yas--calculate-group file)))
@@ -1678,31 +1610,27 @@ Here's a list of currently recognized directives:
          binding
          uuid)
     (if (re-search-forward "^# --\\s-*\n" nil t)
-        (progn (setq template
-                     (buffer-substring-no-properties (point)
-                                                     (point-max)))
-               (setq bound (point))
-               (goto-char (point-min))
-               (while (re-search-forward "^# *\\([^ ]+?\\) *: *\\(.*?\\)[[:space:]]*$" bound t)
-                 (when (string= "uuid" (match-string-no-properties 1))
-                   (setq uuid (match-string-no-properties 2)))
-                 (when (string= "type" (match-string-no-properties 1))
-                   (setq type (if (string= "command" (match-string-no-properties 2))
-                                  'command
-                                'snippet)))
-                 (when (string= "key" (match-string-no-properties 1))
-                   (setq key (match-string-no-properties 2)))
-                 (when (string= "name" (match-string-no-properties 1))
-                   (setq name (match-string-no-properties 2)))
-                 (when (string= "condition" (match-string-no-properties 1))
-                   (setq condition (yas--read-lisp (match-string-no-properties 2))))
-                 (when (string= "group" (match-string-no-properties 1))
-                   (setq group (match-string-no-properties 2)))
-                 (when (string= "expand-env" (match-string-no-properties 1))
-                   (setq expand-env (yas--read-lisp (match-string-no-properties 2)
-                                                   'nil-on-error)))
-                 (when (string= "binding" (match-string-no-properties 1))
-                   (setq binding (match-string-no-properties 2)))))
+        (let ((bound (point)))
+          (setq template
+                (buffer-substring-no-properties (point)
+                                                (point-max)))
+          (goto-char (point-min))
+          (while (re-search-forward
+                  "^# *\\([^ ]+?\\) *: *\\(.*?\\)[[:space:]]*$" bound t)
+            (let ((val (match-string-no-properties 2)))
+              (pcase (match-string-no-properties 1)
+                ("uuid"      (setq uuid val))
+                ("type"      (setq type (intern val)))
+                ("key"       (setq key val))
+                ("name"      (setq name val))
+                ("condition" (setq condition (yas--read-lisp val)))
+                ("group"     (setq group val))
+                ("expand-env"
+                 (setq expand-env (yas--read-lisp val 'nil-on-error)))
+                ("binding" (setq binding val))
+                ("contributor" nil) ;Documented in `snippet-development.org'.
+                (dir (message "Ignoring unknown directive %S in file: %s"
+                              dir file))))))
       (setq template
             (buffer-substring-no-properties (point-min) (point-max))))
     (unless (or key binding)
@@ -1742,8 +1670,9 @@ Here's a list of currently recognized directives:
                 (directory-files directory t)))
 
 (defun yas--make-menu-binding (template)
-  (let ((mode (yas--table-mode (yas--template-table template))))
-    `(lambda () (interactive) (yas--expand-or-visit-from-menu ',mode ,(yas--template-uuid template)))))
+  (let ((mode (yas--table-mode (yas--template-table template)))
+        (uuid (yas--template-uuid template)))
+    (lambda () (interactive) (yas--expand-or-visit-from-menu mode uuid))))
 
 (defun yas--expand-or-visit-from-menu (mode uuid)
   (let* ((table (yas--table-get-create mode))
@@ -1775,7 +1704,7 @@ Optional PROMPT sets the prompt to use."
     (setq templates
           (sort templates #'(lambda (t1 t2)
                               (< (length (yas--template-name t1))
-                               (length (yas--template-name t2))))))
+                                 (length (yas--template-name t2))))))
     (cl-some (lambda (fn)
                (funcall fn (or prompt "Choose a snippet: ")
                         templates
@@ -1810,12 +1739,10 @@ Optional PROMPT sets the prompt to use."
     (redisplay)
     (or
      (x-popup-menu
-      (if (fboundp 'posn-at-point)
-          (let ((x-y (posn-x-y (posn-at-point (point)))))
-            (list (list (+ (car x-y) 10)
-                        (+ (cdr x-y) 20))
-                  (selected-window)))
-        t)
+      (let ((x-y (posn-x-y (posn-at-point (point)))))
+        (list (list (+ (car x-y) 10)
+                    (+ (cdr x-y) 20))
+              (selected-window)))
       `(,prompt ("title"
                  ,@(cl-mapcar (lambda (c d) `(,(concat "   " d) . ,c))
                               choices
@@ -1874,8 +1801,8 @@ Optional PROMPT sets the prompt to use."
 SNIPPETS is a list of snippet definitions, each taking the
 following form
 
-\=(KEY TEMPLATE NAME CONDITION GROUP EXPAND-ENV
-LOAD-FILE KEYBINDING UUID SAVE-FILE)
+ (KEY TEMPLATE
+  NAME CONDITION GROUP EXPAND-ENV LOAD-FILE KEYBINDING UUID SAVE-FILE)
 
 Within these, only KEY and TEMPLATE are actually mandatory.
 
@@ -1899,23 +1826,22 @@ the current buffers contents."
   (if yas--creating-compiled-snippets
       (let ((print-length nil))
         (insert ";;; Snippet definitions:\n;;;\n")
-        (dolist (snippet snippets)
-        ;; Fill in missing elements with nil.
-          (setq snippet (append snippet (make-list (- 10 (length snippet)) nil)))
-          ;; Move LOAD-FILE to SAVE-FILE because we will load from the
-          ;; compiled file, not LOAD-FILE.
-          (let ((load-file (nth 6 snippet)))
-            (setcar (nthcdr 6 snippet) nil)
-            (setcar (nthcdr 9 snippet) load-file)))
         (insert (pp-to-string
                  `(yas-define-snippets ',mode ',snippets)))
         (insert "\n\n"))
-        ;; Normal case.
+    ;; Normal case.
     (let ((snippet-table (yas--table-get-create mode))
+          (uuids nil)
           (template nil))
       (dolist (snippet snippets)
         (setq template (yas--define-snippets-1 snippet
-                                               snippet-table)))
+                                               snippet-table))
+        (let ((uuid (yas--template-uuid template)))
+          (if (member uuid uuids)
+              ;; It's normal for a snippet to override another one
+              ;; in `snippet-table`, but not one in `snippets`.
+              (message "Multiple snippets with same identity: %S" uuid)
+            (push uuid uuids))))
       template)))
 
 
@@ -1942,6 +1868,9 @@ the current buffers contents."
 
 (defun yas--define-parents (mode parents)
   "Add PARENTS to the list of MODE's parents."
+  (dolist (child (get mode 'yas--cached-children))
+    (put child 'yas--all-parents nil))  ;Flush the cache for children.
+  (put 'mode 'yas--cached-children nil)
   (puthash mode (cl-remove-duplicates
                  (append parents
                          (gethash mode yas--parents)))
@@ -1952,8 +1881,7 @@ the current buffers contents."
 
 Below TOP-LEVEL-DIR each directory should be a mode name.
 
-With prefix argument USE-JIT do jit-loading of snippets.
-If INTERACTIVE is non nil, show message."
+With prefix argument USE-JIT do jit-loading of snippets."
   (interactive
    (list (read-directory-name "Select the root directory: " nil nil t)
          current-prefix-arg t))
@@ -1965,77 +1893,74 @@ If INTERACTIVE is non nil, show message."
                                       (concat dir "/dummy")))
              (mode-sym (car major-mode-and-parents))
              (parents (cdr major-mode-and-parents)))
-             ;; Attention: The parents and the menus are already defined
-             ;; here, even if the snippets are later jit-loaded.
-             ;;
-             ;; * We need to know the parents at this point since entering a
-             ;;   given mode should jit load for its parents
-             ;;   immediately. This could be reviewed, the parents could be
-             ;;   discovered just-in-time-as well
-             ;;
-             ;; * We need to create the menus here to support the `full'
-             ;;   option to `yas-use-menu' (all known snippet menus are shown to the user)
-             ;;
+        ;; Attention: The parents and the menus are already defined
+        ;; here, even if the snippets are later jit-loaded.
+        ;;
+        ;; * We need to know the parents at this point since entering a
+        ;;   given mode should jit load for its parents
+        ;;   immediately. This could be reviewed, the parents could be
+        ;;   discovered just-in-time-as well
+        ;;
+        ;; * We need to create the menus here to support the `full'
+        ;;   option to `yas-use-menu' (all known snippet menus are shown to the user)
+        ;;
         (yas--define-parents mode-sym parents)
         (yas--menu-keymap-get-create mode-sym)
         (let ((fun (apply-partially #'yas--load-directory-1 dir mode-sym)))
           (if use-jit
               (yas--schedule-jit mode-sym fun)
             (funcall fun)))
-            ;; Look for buffers that are already in `mode-sym', and so
-            ;; need the new snippets immediately...
-            ;;
+        ;; Look for buffers that are already in `mode-sym', and so
+        ;; need the new snippets immediately...
+        ;;
         (when use-jit
           (cl-loop for buffer in (buffer-list)
                    do (with-current-buffer buffer
                         (when (eq major-mode mode-sym)
-                          (yas--message 4
-                                        "Discovered there was already %s in %s" buffer
-                                        mode-sym)
+                          (yas--message 4 "Discovered there was already %s in %s" buffer mode-sym)
                           (push buffer impatient-buffers)))))))
-                          ;; ...after TOP-LEVEL-DIR has been completely loaded, call
-                          ;; `yas--load-pending-jits' in these impatient buffers.
-                          ;;
+    ;; ...after TOP-LEVEL-DIR has been completely loaded, call
+    ;; `yas--load-pending-jits' in these impatient buffers.
+    ;;
     (cl-loop for buffer in impatient-buffers
              do (with-current-buffer buffer (yas--load-pending-jits))))
   (when interactive
     (yas--message 3 "Loaded snippets from %s." top-level-dir)))
 
 (defun yas--load-directory-1 (directory mode-sym)
-  "Recursively load snippet templates for MODE-SYM from DIRECTORY."
+  "Recursively load snippet templates from DIRECTORY."
   (if yas--creating-compiled-snippets
       (let ((output-file (expand-file-name ".yas-compiled-snippets.el"
                                            directory)))
         (with-temp-file output-file
-          (insert (format
-                   ";;; Compiled snippets and support files for `%s' -*- lexical-binding: t; -*-\n"
-                   mode-sym))
+          (insert (format ";;; \"Compiled\" snippets and support files for `%S'  -*- lexical-binding:t -*-\n"
+                          mode-sym))
           (yas--load-directory-2 directory mode-sym)
           (insert (format ";;; Do not edit! File generated at %s\n"
                           (current-time-string)))))
     ;; Normal case.
     (unless (file-exists-p (expand-file-name ".yas-skip" directory))
-      (unless (and (load (expand-file-name ".yas-compiled-snippets" directory)
-                         'noerror (<= yas-verbosity 3))
-                   (progn (yas--message 4 "Loaded compiled snippets from %s"
-                                        directory)
-                          t))
+      (if (let ((warning-inhibit-types
+                 '((files missing-lexbind-cookie))))
+            (load (expand-file-name ".yas-compiled-snippets" directory)
+                  'noerror (<= yas-verbosity 3)))
+          (yas--message 4 "Loaded compiled snippets from %s" directory)
         (yas--message 4 "Loading snippet files from %s" directory)
         (yas--load-directory-2 directory mode-sym)))))
 
 (defun yas--load-directory-2 (directory mode-sym)
-  "Load DIRECTORY for MODE-SYM."
+  ;; Load .yas-setup.el files wherever we find them
   ;;
   (yas--load-yas-setup-file (expand-file-name ".yas-setup" directory))
   (let* ((default-directory directory)
          (snippet-defs nil))
-         ;; load the snippet files
-         ;;
+    ;; load the snippet files
+    ;;
     (with-temp-buffer
       (dolist (file (yas--subdirs directory 'no-subdirs-just-files))
         (when (file-readable-p file)
-        ;; Erase the buffer instead of passing non-nil REPLACE to
-        ;; `insert-file-contents' (avoids Emacs bug #23659).
+          ;; Erase the buffer instead of passing non-nil REPLACE to
+          ;; `insert-file-contents' (avoids Emacs bug #23659).
           (erase-buffer)
           (insert-file-contents file)
           (push (yas--parse-template file)
@@ -2043,18 +1968,18 @@ If INTERACTIVE is non nil, show message."
     (when snippet-defs
       (yas-define-snippets mode-sym
                            snippet-defs))
-                           ;; now recurse to a lower level
-                           ;;
+    ;; now recurse to a lower level
+    ;;
     (dolist (subdir (yas--subdirs directory))
       (yas--load-directory-2 subdir
-                             mode-sym))))
+                            mode-sym))))
 
 (defun yas--load-snippet-dirs (&optional nojit)
   "Reload the directories listed in `yas-snippet-dirs' or
 prompt the user to select one."
   (let (errors)
     (if (null yas-snippet-dirs)
-        (call-interactively #'yas-load-directory)
+        (call-interactively 'yas-load-directory)
       (when (member yas--default-user-snippets-dir yas-snippet-dirs)
         (make-directory yas--default-user-snippets-dir t))
       (dolist (directory (reverse (yas-snippet-dirs)))
@@ -2067,7 +1992,6 @@ prompt the user to select one."
                (push (yas--message 1 "Check your `yas-snippet-dirs': %s is not a directory" directory) errors)))))
     errors))
 
-;;;###autoload
 (defun yas-reload-all (&optional no-jit interactive)
   "Reload all snippets and rebuild the YASnippet menu.
 
@@ -2085,6 +2009,9 @@ prefix argument."
                                (with-current-buffer buffer
                                  yas--editing-template))
                              (buffer-list))))
+
+      (mapatoms #'yas--flush-all-parents)
+
       ;; Warn if there are buffers visiting snippets, since reloading will break
       ;; any on-line editing of those buffers.
       ;;
@@ -2144,7 +2071,7 @@ prefix argument."
                              "successfully")))))))
 
 (defvar yas-after-reload-hook nil
-  "Hooks run after `yas-reload-all'.")
+  "Hook run after `yas-reload-all'.")
 
 (defun yas--load-pending-jits ()
   (dolist (mode (yas--modes-to-activate))
@@ -2163,17 +2090,15 @@ prefix argument."
 
 ;;; Snippet compilation function
 
-;;;###autoload
 (defun yas-compile-directory (top-level-dir)
   "Create .yas-compiled-snippets.el files under subdirs of TOP-LEVEL-DIR.
 
 This works by stubbing a few functions, then calling
 `yas-load-directory'."
-  (interactive "DTop level snippet directory?")
+  (interactive "DTop level snippet directory? ")
   (let ((yas--creating-compiled-snippets t))
     (yas-load-directory top-level-dir nil)))
 
-;;;###autoload
 (defun yas-recompile-all ()
   "Compile every dir in `yas-snippet-dirs'."
   (interactive)
@@ -2193,28 +2118,26 @@ This works by stubbing a few functions, then calling
 
 ;;; Some user level functions
 
-;;;###autoload
 (defun yas-about ()
   (interactive)
   (message "yasnippet (version %s) -- pluskid/joaotavora/npostavs"
-           (or (ignore-errors (car (let ((default-directory yas--loaddir))
-                                     (process-lines "git" "describe"
-                                                    "--tags" "--dirty"))))
-               (when (and (featurep 'package)
+           (or (eval-when-compile
+                 (and (fboundp 'package-get-version)
+                      (package-get-version)))
+               (when (and (boundp 'package-alist)
                           (fboundp 'package-desc-version)
                           (fboundp 'package-version-join))
-                 (defvar package-alist)
                  (ignore-errors
-                   (let* ((yas-pkg (cdr (assq 'yasnippet package-alist)))
-                          (version (package-version-join
-                                    (package-desc-version (car yas-pkg)))))
-                     ;; Special case for MELPA's bogus version numbers.
-                     (if (string-match "\\`20..[01][0-9][0-3][0-9][.][0-9]\\{3,4\\}\\'"
-                                       version)
-                         (concat yas--version "-snapshot" version)
-                       version))))
-               yas--version)))
-
+                   (let* ((yas-pkg (cdr (assq 'yasnippet package-alist))))
+                     (when yas-pkg
+                       (package-version-join
+                        (package-desc-version (car yas-pkg)))))))
+               ;; The Git description can be misleading, for lack of
+               ;; recent tags, so we prefer package version info.
+               (ignore-errors (car (let ((default-directory yas--loaddir))
+                                     (process-lines "git" "describe"
+                                                    "--tags" "--dirty"))))
+               "unknown")))
 
 ;;; Apropos snippet menu:
 ;;
@@ -2381,7 +2304,7 @@ Just put this function in `hippie-expand-try-functions-list'."
   (when yas-minor-mode
     (if (not first-time?)
         (let ((yas-fallback-behavior 'return-nil))
-          (yas-expand-from-trigger-key))
+          (yas-expand))
       (undo 1)
       nil)))
 
@@ -2415,7 +2338,6 @@ value for the first time then always returns a cached value.")
            new-value)))))
 
 (defalias 'yas-expand #'yas-expand-from-trigger-key)
-
 (defun yas-expand-from-trigger-key (&optional field)
   "Expand a snippet before point.
 
@@ -2617,18 +2539,14 @@ by condition."
                                          yas-buffer-local-condition))
          (templates (yas--all-templates (yas--get-snippet-tables)))
          (yas--current-template (and templates
-                                     (or
-                                      (and (cl-rest templates) ;; more than one template for same key
-                                           (yas--prompt-for-template templates))
-                                      (car templates))))
+                                    (or (and (cl-rest templates) ;; more than one template for same key
+                                             (yas--prompt-for-template templates))
+                                        (car templates))))
          (where (if (region-active-p)
-                    (cons (region-beginning)
-                          (region-end))
-                  (cons (point)
-                        (point)))))
+                    (cons (region-beginning) (region-end))
+                  (cons (point) (point)))))
     (if yas--current-template
-        (yas-expand-snippet yas--current-template (car where)
-                            (cdr where))
+        (yas-expand-snippet yas--current-template (car where) (cdr where))
       (yas--message 1 "No snippets can be inserted here!"))))
 
 (defun yas-visit-snippet-file ()
@@ -2654,7 +2572,7 @@ visited file in `snippet-mode'."
     (cond ((and file (file-readable-p file))
            (find-file-other-window file)
            (snippet-mode)
-           (set (make-local-variable 'yas--editing-template) template))
+           (setq-local yas--editing-template template))
           (file
            (message "Original file %s no longer exists!" file))
           (t
@@ -2676,9 +2594,10 @@ visited file in `snippet-mode'."
                          (pp-to-string (yas--template-content template))
                        (yas--template-content template))))
            (snippet-mode)
-           (set (make-local-variable 'yas--editing-template) template)
-           (set (make-local-variable 'default-directory)
-                (car (cdr (car (yas--guess-snippet-directories (yas--template-table template))))))))))
+           (setq-local yas--editing-template template)
+           (setq-local default-directory
+                       (car (cdr (car (yas--guess-snippet-directories
+                                       (yas--template-table template))))))))))
 
 (defun yas--guess-snippet-directories-1 (table)
   "Guess possible snippet subdirectories for TABLE."
@@ -2747,22 +2666,20 @@ NO-TEMPLATE is non-nil."
         (yas-selected-text (or yas-selected-text
                                (and (region-active-p)
                                     (buffer-substring-no-properties
-                                     (region-beginning)
-                                     (region-end))))))
+                                     (region-beginning) (region-end))))))
+
     (switch-to-buffer yas-new-snippet-buffer-name)
     (erase-buffer)
     (kill-all-local-variables)
     (snippet-mode)
     (yas-minor-mode 1)
-    (set (make-local-variable 'yas--guessed-modes)
-         (mapcar (lambda (d)
-                   (yas--table-mode (car d)))
-                 guessed-directories))
-    (set (make-local-variable 'default-directory)
-         (car (cdr (car guessed-directories))))
+    (setq-local yas--guessed-modes
+                (mapcar (lambda (d) (yas--table-mode (car d)))
+                        guessed-directories))
+    (setq-local default-directory
+                (car (cdr (car guessed-directories))))
     (if (and (not no-template) yas-new-snippet-default)
-        (yas-expand-snippet
-         yas-new-snippet-default))))
+        (yas-expand-snippet yas-new-snippet-default))))
 
 (defun yas--compute-major-mode-and-parents (file)
   "Given FILE, find the nearest snippet directory for a given mode.
@@ -2810,8 +2727,8 @@ neither do the elements of PARENTS."
                          ido-mode)
                     'ido-completing-read 'completing-read)))
     (unless yas--guessed-modes
-      (set (make-local-variable 'yas--guessed-modes)
-           (or (yas--compute-major-mode-and-parents buffer-file-name))))
+      (setq-local yas--guessed-modes
+                  (yas--compute-major-mode-and-parents buffer-file-name)))
     (intern
      (funcall prompt (format "Choose or enter a table (yas guesses %s): "
                              (if yas--guessed-modes
@@ -2843,11 +2760,12 @@ Return the `yas--template' object created"
    ;;
    (t
     (unless yas--guessed-modes
-      (set (make-local-variable 'yas--guessed-modes) (or (yas--compute-major-mode-and-parents buffer-file-name))))
+      (setq-local yas--guessed-modes
+                  (or (yas--compute-major-mode-and-parents buffer-file-name))))
     (let* ((table (yas--table-get-create table)))
-      (set (make-local-variable 'yas--editing-template)
-           (yas--define-snippets-1 (yas--parse-template buffer-file-name)
-                                  table)))))
+      (setq-local yas--editing-template
+                  (yas--define-snippets-1 (yas--parse-template buffer-file-name)
+                                          table)))))
   (when interactive
     (yas--message 3 "Snippet \"%s\" loaded for %s."
                   (yas--template-name yas--editing-template)
@@ -2856,20 +2774,22 @@ Return the `yas--template' object created"
 
 (defun yas-maybe-load-snippet-buffer ()
   "Added to `after-save-hook' in `snippet-mode'."
-  (let* ((mode (intern (file-name-sans-extension
-                        (file-name-nondirectory
-                         (directory-file-name default-directory)))))
-         (current-snippet
-          (apply #'yas--define-snippets-2 (yas--table-get-create mode)
-                 (yas--parse-template buffer-file-name)))
-         (uuid (yas--template-uuid current-snippet)))
-    (unless (equal current-snippet
-                   (if uuid (yas--get-template-by-uuid mode uuid)
-                     (yas--lookup-snippet-1
-                      (yas--template-name current-snippet) mode)))
-      (yas-load-snippet-buffer mode t))))
+  (save-excursion ;; Issue #1146.  Here or in `yas--parse-template`?
+    (let* ((mode (intern (file-name-sans-extension
+                          (file-name-nondirectory
+                           (directory-file-name default-directory)))))
+           (current-snippet
+            (apply #'yas--define-snippets-2 (yas--table-get-create mode)
+                   ;; FIXME: `yas-load-snippet-buffer' will *re*parse!
+                   (yas--parse-template buffer-file-name)))
+           (uuid (yas--template-uuid current-snippet)))
+      (unless (equal current-snippet
+                     (if uuid (yas--get-template-by-uuid mode uuid)
+                       (yas--lookup-snippet-1
+                        (yas--template-name current-snippet) mode)))
+        (yas-load-snippet-buffer mode t)))))
 
-(defun yas-load-snippet-buffer-and-close (table &optional not-kill)
+(defun yas-load-snippet-buffer-and-close (table &optional kill)
   "Load and save the snippet, then `quit-window' if saved.
 Loading is performed by `yas-load-snippet-buffer'.  If the
 snippet is new, ask the user whether (and where) to save it.  If
@@ -2881,25 +2801,20 @@ Don't use this from a Lisp program, call `yas-load-snippet-buffer'
 and `kill-buffer' instead."
   (interactive (list (yas--read-table) current-prefix-arg))
   (let ((template (yas-load-snippet-buffer table t)))
-    (when (and (buffer-modified-p))
-      (let ((default-directory
-             (car (cdr (car (yas--guess-snippet-directories
-                             (yas--template-table template))))))
+    (when (and (buffer-modified-p)
+               (y-or-n-p
+                (format "[yas] Loaded for %s. Also save snippet buffer?"
+                        (yas--table-name (yas--template-table template)))))
+      (let ((default-directory (car (cdr (car (yas--guess-snippet-directories
+                                               (yas--template-table template))))))
             (default-file-name (yas--template-name template)))
         (unless (or buffer-file-name (not default-file-name))
-          (let* ((file (if (file-exists-p (expand-file-name default-file-name
-                                                            default-directory))
-                           (read-file-name "File to save snippet in: "
-                                           nil nil nil default-file-name)
-                         (expand-file-name default-file-name default-directory)))
-                 (new-buff-name (file-name-nondirectory file)))
-            (setq buffer-file-name
-                  file)
-            (rename-buffer new-buff-name)))
-        (save-buffer))
-      (quit-window (not not-kill))
-      (yas-recompile-all)
-      (yas-reload-all))))
+          (setq buffer-file-name
+                (read-file-name "File to save snippet in: "
+                                nil nil nil default-file-name))
+          (rename-buffer (file-name-nondirectory buffer-file-name) t))
+        (save-buffer)))
+    (quit-window kill)))
 
 (declare-function yas-debug-snippets "yasnippet-debug")
 
@@ -2930,7 +2845,7 @@ DEBUG is for debugging the YASnippet engine itself."
              (switch-to-buffer (get-buffer-create buffer-name))
              (setq buffer-undo-list nil)
              (condition-case nil (funcall test-mode) (error nil))
-       (yas-minor-mode 1)
+	     (yas-minor-mode 1)
              (setq buffer-read-only nil)
              (yas-expand-snippet yas--current-template
                                  (point-min) (point-max))
@@ -3029,7 +2944,8 @@ DEBUG is for debugging the YASnippet engine itself."
                                       (if (and condition
                                                original-buffer)
                                           (with-current-buffer original-buffer
-                                            (if (yas--eval-condition condition)
+                                            (if (yas--funcall-condition
+                                                 #'eval condition t)
                                                 "(y)"
                                               "(s)"))
                                         "(a)")))
@@ -3065,7 +2981,8 @@ marks it as something else (typically comment ender)."
     'again))
 
 (defun yas-longest-key-from-whitespace (start-point)
-  "Look for longest key between START-POINT and whitespace.
+  "Look for longest key between point and whitespace.
+For use as `yas-key-syntaxes' element.
 
 A newline will be considered whitespace even if the mode syntax
 marks it as something else (typically comment ender)."
@@ -3152,8 +3069,7 @@ snippet field.  The arguments are the same as `completing-read'.
 (defun yas-throw (text)
   "Signal `yas-exception' with TEXT as the reason."
   (signal 'yas-exception (list text)))
-(put 'yas-exception 'error-conditions '(error yas-exception))
-(put 'yas-exception 'error-message "[yas] Exception")
+(define-error 'yas-exception "[yas] Exception")
 
 (defun yas-verify-value (possibilities)
   "Verify that the current field value is in POSSIBILITIES.
@@ -3209,14 +3125,13 @@ other fields."
 
 ;;; Snippet expansion and field management
 
-(defvar yas--active-field-overlay nil
+(defvar-local yas--active-field-overlay nil
   "Overlays the currently active field.")
 
-(defvar yas--active-snippets nil
+(defvar-local yas--active-snippets nil
   "List of currently active snippets")
-(make-variable-buffer-local 'yas--active-snippets)
 
-(defvar yas--field-protection-overlays nil
+(defvar-local yas--field-protection-overlays nil
   "Two overlays protect the current active field.")
 
 (defvar yas-selected-text nil
@@ -3225,8 +3140,6 @@ other fields."
 (defvar yas--start-column nil
   "The column where the snippet expansion started.")
 
-(make-variable-buffer-local 'yas--active-field-overlay)
-(make-variable-buffer-local 'yas--field-protection-overlays)
 (put 'yas--active-field-overlay 'permanent-local t)
 (put 'yas--field-protection-overlays 'permanent-local t)
 
@@ -3289,12 +3202,13 @@ ENV is a lisp expression that evaluates to list of elements with
 the form (VAR FORM), where VAR is a symbol and FORM is a lisp
 expression that evaluates to its value."
   (declare (debug (form body)) (indent 1))
-  (let ((envvar (make-symbol "envvar")))
-    `(let ((,envvar ,env))
-       (cl-progv
-           (mapcar #'car ,envvar)
-           (mapcar (lambda (v-f) (eval (cadr v-f))) ,envvar)
-         ,@body))))
+  `(yas--letenv-f ,env (lambda () ,@body)))
+
+(defun yas--letenv-f (env body-fun)
+  (cl-progv
+      (mapcar #'car env)
+      (mapcar (lambda (v-f) (eval (cadr v-f) t)) env)
+    (funcall body-fun)))
 
 (defun yas--snippet-map-markers (fun snippet)
   "Apply FUN to all marker (sub)fields in SNIPPET.
@@ -3434,7 +3348,7 @@ equivalent to a range covering the whole buffer."
       (cl-sort snippets #'>= :key #'yas--snippet-id))))
 
 (define-obsolete-function-alias 'yas--snippets-at-point
-  'yas-active-snippets "0.12")
+  #'yas-active-snippets "0.12")
 
 (defun yas-next-field-or-maybe-expand ()
   "Try to expand a snippet at a key before point.
@@ -3548,12 +3462,11 @@ Also create some protection overlays"
             (yas--check-commit-snippet))
         (yas-active-snippets 'all)))
 
-
+
 ;;; Some low level snippet-routines:
 
 (defvar yas--inhibit-overlay-hooks nil
-  "Whether to inhibit running `yas--on-*-modification'.
-Bind this temporarily to non-nil to prevent running `yas--on-*-modification'.")
+  "Bind this temporarily to non-nil to prevent running `yas--on-*-modification'.")
 
 (defvar yas-snippet-beg nil "Beginning position of the last snippet committed.")
 (defvar yas-snippet-end nil "End position of the last snippet committed.")
@@ -3562,52 +3475,52 @@ Bind this temporarily to non-nil to prevent running `yas--on-*-modification'.")
   "Commit SNIPPET, but leave point as it is.
 
 This renders the snippet as ordinary text."
+
   (let ((control-overlay (yas--snippet-control-overlay snippet)))
-  ;;
-  ;; Save the end of the moribund snippet in case we need to revive it
-  ;; its original expansion.
-  ;;
+    ;;
+    ;; Save the end of the moribund snippet in case we need to revive it
+    ;; its original expansion.
+    ;;
     (when (and control-overlay
                (overlay-buffer control-overlay))
       (setq yas-snippet-beg (overlay-start control-overlay))
       (setq yas-snippet-end (overlay-end control-overlay))
       (delete-overlay control-overlay)
       (setf (yas--snippet-control-overlay snippet) nil))
+
     (let ((yas--inhibit-overlay-hooks t))
       (when yas--active-field-overlay
         (delete-overlay yas--active-field-overlay))
       (when yas--field-protection-overlays
         (mapc #'delete-overlay yas--field-protection-overlays)))
 
-;; stacked expansion: if the original expansion took place from a
-;; field, make sure we advance it here at least to
-;; `yas-snippet-end'...
-;;
+    ;; stacked expansion: if the original expansion took place from a
+    ;; field, make sure we advance it here at least to
+    ;; `yas-snippet-end'...
+    ;;
     (let ((previous-field (yas--snippet-previous-active-field snippet)))
       (when (and yas-snippet-end previous-field)
         (yas--advance-end-maybe-previous-fields
          previous-field yas-snippet-end (cdr yas--active-snippets))))
 
-;; Convert all markers to points,
-;;
+    ;; Convert all markers to points,
+    ;;
     (yas--markers-to-points snippet)
 
-;; It's no longer an active snippet.
+    ;; It's no longer an active snippet.
     (cl-callf2 delq snippet yas--active-snippets)
 
-;; Take care of snippet revival on undo.
+    ;; Take care of snippet revival on undo.
     (if (and yas-snippet-revival (listp buffer-undo-list))
-        (push
-         `(apply yas--snippet-revive
-                 ,yas-snippet-beg ,yas-snippet-end ,snippet)
-         buffer-undo-list)
-         ;; Dismember the snippet... this is useful if we get called
-         ;; again from `yas--take-care-of-redo'....
+        (push `(apply yas--snippet-revive ,yas-snippet-beg ,yas-snippet-end ,snippet)
+              buffer-undo-list)
+      ;; Dismember the snippet... this is useful if we get called
+      ;; again from `yas--take-care-of-redo'....
       (setf (yas--snippet-fields snippet) nil)))
+
   (yas--message 4 "Snippet %s exited." (yas--snippet-id snippet)))
 
-(defvar yas--snippets-to-move nil)
-(make-variable-buffer-local 'yas--snippets-to-move)
+(defvar-local yas--snippets-to-move nil)
 
 (defun yas--prepare-snippets-for-move (beg end buf pos)
   "Gather snippets in BEG..END for moving to POS in BUF."
@@ -3696,32 +3609,28 @@ If so cleans up the whole snippet up."
     (dolist (snippet yas--active-snippets)
       (let ((active-field (yas--snippet-active-field snippet)))
         (yas--letenv (yas--snippet-expand-env snippet)
-        ;; Note: the `force-exit' field could be a transform in case of
-        ;; ${0: ...}, see `yas--move-to-field'.
-                     (setq snippet-exit-transform (yas--snippet-force-exit
-                                                   snippet))
-                     (cond ((or snippet-exit-transform
-                                (not (and active-field
-                                          (yas--field-contains-point-p
-                                           active-field))))
-                            (setf (yas--snippet-force-exit snippet) nil)
-                            (setq snippet-exit-hook yas-after-exit-snippet-hook)
-                            (yas--commit-snippet snippet)
-                            (setq exited-snippets-p t))
-                           ((and active-field
-                                 (or (not yas--active-field-overlay)
-                                     (not (overlay-buffer
-                                           yas--active-field-overlay))))
-                                           ;;
-                                           ;; stacked expansion: this case is mainly for recent
-                                           ;; snippet exits that place us back int the field of
-                                           ;; another snippet
-                                           ;;
-                            (save-excursion
-                              (yas--move-to-field snippet active-field)
-                              (yas--update-mirrors snippet)))
-                           (t
-                            nil)))))
+          ;; Note: the `force-exit' field could be a transform in case of
+          ;; ${0: ...}, see `yas--move-to-field'.
+          (setq snippet-exit-transform (yas--snippet-force-exit snippet))
+          (cond ((or snippet-exit-transform
+                     (not (and active-field (yas--field-contains-point-p active-field))))
+                 (setf (yas--snippet-force-exit snippet) nil)
+                 (setq snippet-exit-hook yas-after-exit-snippet-hook)
+                 (yas--commit-snippet snippet)
+                 (setq exited-snippets-p t))
+                ((and active-field
+                      (not (and yas--active-field-overlay
+                                (overlay-buffer yas--active-field-overlay))))
+                 ;;
+                 ;; stacked expansion: this case is mainly for recent
+                 ;; snippet exits that place us back int the field of
+                 ;; another snippet
+                 ;;
+                 (save-excursion
+                   (yas--move-to-field snippet active-field)
+                   (yas--update-mirrors snippet)))
+                (t
+                 nil)))))
     (unless (or yas--active-snippets (not exited-snippets-p))
       (when snippet-exit-transform
         (yas--eval-for-effect snippet-exit-transform))
@@ -3817,8 +3726,7 @@ Use as a `:filter' argument for a conditional keybinding."
   "Clears unmodified field if at field start, skips to next tab.
 
 Otherwise deletes a character normally by calling `delete-char'."
-  (declare (obsolete "Bind to `yas-maybe-skip-and-clear-field' instead."
-                     "0.13"))
+  (declare (obsolete "Bind to `yas-maybe-skip-and-clear-field' instead." "0.13"))
   (interactive)
   (cond ((yas--maybe-clear-field-filter t)
          (yas--skip-and-clear (or field (yas-current-field)))
@@ -3826,7 +3734,7 @@ Otherwise deletes a character normally by calling `delete-char'."
         (t (call-interactively 'delete-char))))
 
 (defun yas--skip-and-clear (field &optional from)
-  "Deletes the region of FIELD and sets it's modified state to t.
+  "Delete the region of FIELD and set its modified state to t.
 If given, FROM indicates position to start at instead of FIELD's beginning."
   ;; Just before skipping-and-clearing the field, mark its children
   ;; fields as modified, too. If the children have mirrors-in-fields
@@ -3863,8 +3771,7 @@ Move the overlay, or create it if it does not exit."
     (overlay-put yas--active-field-overlay 'priority yas-overlay-priority)
     (overlay-put yas--active-field-overlay 'face 'yas-field-highlight-face)
     (overlay-put yas--active-field-overlay 'yas--snippet snippet)
-    (overlay-put yas--active-field-overlay 'modification-hooks
-                 '(yas--on-field-overlay-modification))
+    (overlay-put yas--active-field-overlay 'modification-hooks '(yas--on-field-overlay-modification))
     (overlay-put yas--active-field-overlay 'insert-in-front-hooks
                  '(yas--on-field-overlay-modification))
     (overlay-put yas--active-field-overlay 'insert-behind-hooks
@@ -3880,13 +3787,10 @@ BEG, END and LENGTH like overlay modification hooks."
 
 (defun yas--merge-and-drop-dups (list1 list2 cmp key)
   ;; `delete-consecutive-dups' + `cl-merge'.
-  (funcall (if (fboundp 'delete-consecutive-dups)
-               #'delete-consecutive-dups ; 24.4
-             #'delete-dups)
-           (cl-merge 'list list1 list2 cmp :key key)))
+  (delete-consecutive-dups
+   (cl-merge 'list list1 list2 cmp :key key)))
 
-(defvar yas--before-change-modified-snippets nil)
-(make-variable-buffer-local 'yas--before-change-modified-snippets)
+(defvar-local yas--before-change-modified-snippets nil)
 
 (defun yas--gather-active-snippets (overlay beg end then-delete)
   ;; Add active snippets in BEG..END into an OVERLAY keyed entry of
@@ -3911,11 +3815,9 @@ BEG, END and LENGTH like overlay modification hooks."
       (when then-delete
         (cl-callf2 delq old yas--before-change-modified-snippets)))))
 
-(defvar yas--todo-snippet-indent nil nil)
-(make-variable-buffer-local 'yas--todo-snippet-indent)
+(defvar-local yas--todo-snippet-indent nil nil)
 
-(defun yas--on-field-overlay-modification (overlay after? beg end &optional
-                                                   length)
+(defun yas--on-field-overlay-modification (overlay after? beg end &optional length)
   "Clears the field and updates mirrors, conditionally.
 
 Only clears the field if it hasn't been modified and point is at
@@ -3936,28 +3838,28 @@ field start.  This hook does nothing if an undo is in progress."
           (if after?
               (save-match-data
                 (yas--letenv (yas--snippet-expand-env snippet)
-                             (when (yas--skip-and-clear-field-p field beg end length)
-                             ;; We delete text starting from the END of insertion.
-                               (yas--skip-and-clear field end))
-                             (setf (yas--field-modified-p field) t)
-                             ;; Adjust any pending active fields in case of stacked
-                             ;; expansion.
-                             (yas--advance-end-maybe-previous-fields
-                              field (overlay-end overlay)
-                              (yas--gather-active-snippets overlay beg end t))
-                              ;; Update fields now, but delay auto indentation until
-                              ;; post-command.  We don't want to run indentation on
-                              ;; the intermediate state where field text might be
-                              ;; removed (and hence the field could be deleted along
-                              ;; with leading indentation).
-                             (let ((yas-indent-line nil))
-                               (save-excursion
-                                 (yas--field-update-display field))
-                               (yas--update-mirrors snippet))
-                             (unless (or (not (eq yas-indent-line 'auto))
-                                         (memq snippet yas--todo-snippet-indent))
-                               (push snippet yas--todo-snippet-indent))))
-                               ;; Remember active snippets to use for after the change.
+                  (when (yas--skip-and-clear-field-p field beg end length)
+                    ;; We delete text starting from the END of insertion.
+                    (yas--skip-and-clear field end))
+                  (setf (yas--field-modified-p field) t)
+                  ;; Adjust any pending active fields in case of stacked
+                  ;; expansion.
+                  (yas--advance-end-maybe-previous-fields
+                   field (overlay-end overlay)
+                   (yas--gather-active-snippets overlay beg end t))
+                  ;; Update fields now, but delay auto indentation until
+                  ;; post-command.  We don't want to run indentation on
+                  ;; the intermediate state where field text might be
+                  ;; removed (and hence the field could be deleted along
+                  ;; with leading indentation).
+                  (let ((yas-indent-line nil))
+                    (save-excursion
+                      (yas--field-update-display field))
+                    (yas--update-mirrors snippet))
+                  (unless (or (not (eq yas-indent-line 'auto))
+                              (memq snippet yas--todo-snippet-indent))
+                    (push snippet yas--todo-snippet-indent))))
+            ;; Remember active snippets to use for after the change.
             (yas--gather-active-snippets overlay beg end nil))
         (lwarn '(yasnippet zombie) :warning "Killing zombie snippet!")
         (delete-overlay overlay)))))
@@ -3972,71 +3874,27 @@ field start.  This hook does nothing if an undo is in progress."
                    snippet (yas--snippet-field-mirrors snippet)))
       (setq yas--todo-snippet-indent nil))))
 
-(defun yas--auto-fill () ;; Preserve snippet markers during auto-fill.
+(defun yas--auto-fill (orig-fun &rest args)
+  ;; Preserve snippet markers during auto-fill.
   (let* ((orig-point (point))
-         (end (progn (forward-paragraph)
-                     (point)))
-         (beg (progn (backward-paragraph)
-                     (point)))
+         (end (progn (forward-paragraph) (point)))
+         (beg (progn (backward-paragraph) (point)))
          (snippets (yas-active-snippets beg end))
          (remarkers nil)
          (reoverlays nil))
     (dolist (snippet snippets)
       (dolist (m (yas--collect-snippet-markers snippet))
-        (when (and (<= beg m)
-                   (<= m end))
+        (when (and (<= beg m) (<= m end))
           (push (cons m (yas--snapshot-location m beg end)) remarkers)))
       (push (yas--snapshot-overlay-location
              (yas--snippet-control-overlay snippet) beg end)
             reoverlays))
     (goto-char orig-point)
     (let ((yas--inhibit-overlay-hooks t))
-      (if yas--original-auto-fill-function
-          (funcall yas--original-auto-fill-function)
-          ;; Shouldn't happen, gather more info about it (see #873/919).
-        (let ((yas--fill-fun-values `((t ,(default-value
-                                           'yas--original-auto-fill-function))))
-              (fill-fun-values `((t ,(default-value 'auto-fill-function))))
-              ;; Listing 2 buffers with the same value is enough
-              (print-length 3))
-          (save-current-buffer
-            (dolist (buf
-                     (let ((bufs (buffer-list)))
-                     ;; List the current buffer first.
-                       (setq bufs (cons (current-buffer)
-                                        (remq (current-buffer) bufs)))))
-              (set-buffer buf)
-              (let* ((yf-cell (assq yas--original-auto-fill-function
-                                    yas--fill-fun-values))
-                     (af-cell (assq auto-fill-function fill-fun-values)))
-                (when (local-variable-p 'yas--original-auto-fill-function)
-                  (if yf-cell (setcdr yf-cell (cons buf (cdr yf-cell)))
-                    (push (list yas--original-auto-fill-function buf)
-                          yas--fill-fun-values)))
-                (when (local-variable-p 'auto-fill-function)
-                  (if af-cell (setcdr af-cell (cons buf (cdr af-cell)))
-                    (push (list auto-fill-function buf) fill-fun-values))))))
-          (lwarn '(yasnippet auto-fill bug) :error
-                 "`yas--original-auto-fill-function' unexpectedly nil in %S!  Disabling auto-fill.
-  %S
-  `auto-fill-function': %S\n%s"
-                 (current-buffer) yas--fill-fun-values fill-fun-values
-                 (if (fboundp 'backtrace--print-frame)
-                     (with-output-to-string
-                       (mapc (lambda (frame)
-                               (apply #'backtrace--print-frame frame))
-                             yas--watch-auto-fill-backtrace))
-                   ""))
-                   ;; Try to avoid repeated triggering of this bug.
-          (auto-fill-mode -1)
-          ;; Don't pop up more than once in a session (still log though).
-          (defvar warning-suppress-types) ; `warnings' is autoloaded by `lwarn'.
-          (add-to-list 'warning-suppress-types '(yasnippet auto-fill bug)))))
+      (apply orig-fun args))
     (save-excursion
-      (setq end (progn (forward-paragraph)
-                       (point)))
-      (setq beg (progn (backward-paragraph)
-                       (point))))
+      (setq end (progn (forward-paragraph) (point)))
+      (setq beg (progn (backward-paragraph) (point))))
     (save-excursion
       (save-restriction
         (narrow-to-region beg end)
@@ -4046,7 +3904,7 @@ field start.  This hook does nothing if an undo is in progress."
         (mapc #'yas--restore-overlay-location reoverlays))
       (mapc (lambda (snippet)
               (yas--letenv (yas--snippet-expand-env snippet)
-                           (yas--update-mirrors snippet)))
+                (yas--update-mirrors snippet)))
             snippets))))
 
 
@@ -4066,18 +3924,18 @@ field start.  This hook does nothing if an undo is in progress."
 Move the overlays, or create them if they do not exit."
   (let ((start (yas--field-start field))
         (end (yas--field-end field)))
-        ;; First check if the (1+ end) is contained in the buffer,
-        ;; otherwise we'll have to do a bit of cheating and silently
-        ;; insert a newline. the `(1+ (buffer-size))' should prevent this
-        ;; when using stacked expansion
-        ;;
+    ;; First check if the (1+ end) is contained in the buffer,
+    ;; otherwise we'll have to do a bit of cheating and silently
+    ;; insert a newline. the `(1+ (buffer-size))' should prevent this
+    ;; when using stacked expansion
+    ;;
     (when (< (buffer-size) end)
       (save-excursion
         (let ((yas--inhibit-overlay-hooks t))
           (goto-char (point-max))
           (newline))))
-          ;; go on to normal overlay creation/moving
-          ;;
+    ;; go on to normal overlay creation/moving
+    ;;
     (cond ((and yas--field-protection-overlays
                 (cl-every #'overlay-buffer yas--field-protection-overlays))
            (move-overlay (nth 0 yas--field-protection-overlays)
@@ -4094,24 +3952,20 @@ Move the overlays, or create them if they do not exit."
              (overlay-put ov 'modification-hooks
                           '(yas--on-protection-overlay-modification)))))))
 
-(defun yas--on-protection-overlay-modification (_overlay after? beg end
-                                                         &optional length)
+(defun yas--on-protection-overlay-modification (overlay after? beg end &optional length)
   "Commit the snippet if the protection overlay is being killed."
   (unless (or yas--inhibit-overlay-hooks
               yas-inhibit-overlay-modification-protection
               (not after?)
               (= length (- end beg)) ; deletion or insertion
+              (>= beg (overlay-end overlay)) ;Emacs=29.1 bug#65929
               (yas--undo-in-progress))
     (let ((snippets (yas-active-snippets)))
-      (yas--message
-       2
-       "Committing snippets. Action would destroy a protection overlay.")
+      (yas--message 2 "Committing snippets. Action would destroy a protection overlay.")
       (cl-loop for snippet in snippets
                do (yas--commit-snippet snippet)))))
 
-(add-to-list 'debug-ignored-errors "^Exit the snippet first!$")
-
-
+
 ;;; Snippet expansion and "stacked" expansion:
 ;;
 ;; Stacked expansion is when you try to expand a snippet when already
@@ -4149,33 +4003,28 @@ SNIPPET may be a snippet structure (e.g., as returned by
 `yas-lookup-snippet'), or just a snippet body (which is a string
 for normal snippets, and a list for command snippets)."
   (cl-assert (and yas-minor-mode
-                  (memq 'yas--post-command-handler post-command-hook))
+                  (memq #'yas--post-command-handler post-command-hook))
              nil
              "[yas] `yas-expand-snippet' needs properly setup `yas-minor-mode'")
   (run-hooks 'yas-before-expand-snippet-hook)
+
   (let* ((clear-field
-          (let ((field (and yas--active-field-overlay
-                            (overlay-buffer yas--active-field-overlay)
-                            (overlay-get yas--active-field-overlay
-                                         'yas--field))))
+          (let ((field (yas-current-field)))
             (and field (yas--skip-and-clear-field-p
-                        field (point)
-                        (point) 0)
+                        field (point) (point) 0)
                  field)))
-         (start
-          (cond (start)
-                ((region-active-p)
-                 (region-beginning))
-                (clear-field
-                 (yas--field-start clear-field))
-                (t (point))))
-         (end
-          (cond (end)
-                ((region-active-p)
-                 (region-end))
-                (clear-field
-                 (yas--field-end clear-field))
-                (t (point))))
+         (start (cond (start)
+                      ((region-active-p)
+                       (region-beginning))
+                      (clear-field
+                       (yas--field-start clear-field))
+                      (t (point))))
+         (end (cond (end)
+                    ((region-active-p)
+                     (region-end))
+                    (clear-field
+                     (yas--field-end clear-field))
+                    (t (point))))
          (to-delete (and (> end start)
                          (buffer-substring-no-properties start end)))
          (yas-selected-text
@@ -4188,11 +4037,11 @@ for normal snippets, and a list for command snippets)."
     ;; Delete the region to delete, this *does* get undo-recorded.
     (when to-delete
       (delete-region start end))
+
     (let ((content (if (yas--template-p snippet)
                        (yas--template-content snippet)
                      snippet)))
-      (when (and (not expand-env)
-                 (yas--template-p snippet))
+      (when (and (not expand-env) (yas--template-p snippet))
         (setq expand-env (yas--template-expand-env snippet)))
       (cond ((listp content)
              ;; x) This is a snippet-command.
@@ -4204,23 +4053,20 @@ for normal snippets, and a list for command snippets)."
              (let ((yas--inhibit-overlay-hooks t))
                (setq snippet
                      (yas--snippet-create content expand-env start (point))))
+
              ;; Stacked-expansion: This checks for stacked expansion, save the
              ;; `yas--previous-active-field' and advance its boundary.
-             (let ((existing-field (and yas--active-field-overlay
-                                        (overlay-buffer
-                                         yas--active-field-overlay)
-                                        (overlay-get yas--active-field-overlay
-                                                     'yas--field))))
+             (let ((existing-field (yas-current-field)))
                (when existing-field
-                 (setf
-                  (yas--snippet-previous-active-field snippet)
-                  existing-field)
+                 (setf (yas--snippet-previous-active-field snippet) existing-field)
                  (yas--advance-end-maybe-previous-fields
                   existing-field (overlay-end yas--active-field-overlay)
                   (cdr yas--active-snippets))))
+
              ;; Exit the snippet immediately if no fields.
              (unless (yas--snippet-fields snippet)
                (yas-exit-snippet snippet))
+
              ;; Now, schedule a move to the first field.
              (let ((first-field (car (yas--snippet-fields snippet))))
                (when first-field
@@ -4254,13 +4100,12 @@ to their correct locations *at the time the snippet is revived*.
 
 After revival, push the `yas--take-care-of-redo' in the
 `buffer-undo-list'"
-;; Reconvert all the points to markers
+  ;; Reconvert all the points to markers
   (yas--points-to-markers snippet)
   ;; When at least one editable field existed in the zombie snippet,
   ;; try to revive the whole thing...
   (when (yas--maybe-move-to-active-field snippet)
-    (setf (yas--snippet-control-overlay snippet)
-          (yas--make-control-overlay snippet beg end))
+    (setf (yas--snippet-control-overlay snippet) (yas--make-control-overlay snippet beg end))
     (overlay-put (yas--snippet-control-overlay snippet) 'yas--snippet snippet)
     (push snippet yas--active-snippets)
     (when (listp buffer-undo-list)
@@ -4276,30 +4121,41 @@ Returns the newly created snippet."
       (yas--letenv expand-env
         ;; Put a single undo action for the expanded snippet's
         ;; content.
-        (let ((buffer-undo-list t))
-          (goto-char begin)
-          ;; Call before and after change functions manually,
-          ;; otherwise cc-mode's cache can get messed up.  Don't use
-          ;; `inhibit-modification-hooks' for that, that blocks
-          ;; overlay and text property hooks as well!  FIXME: Maybe
-          ;; use `combine-change-calls'?  (Requires Emacs 27+ though.)
-          (run-hook-with-args 'before-change-functions begin end)
-          (let ((before-change-functions nil)
-                (after-change-functions nil))
-            ;; Some versions of cc-mode (might be the one with Emacs
-            ;; 24.3 only) fail when inserting snippet content in a
-            ;; narrowed buffer, so make sure to insert before
-            ;; narrowing.
-            (insert content)
-            (narrow-to-region begin (point))
-            (goto-char (point-min))
-            (yas--snippet-parse-create snippet))
-          (run-hook-with-args 'after-change-functions
-                              (point-min) (point-max)
-                              (- end begin)))
-        (when (listp buffer-undo-list)
-          (push (cons (point-min) (point-max))
-                buffer-undo-list))
+        (unwind-protect
+            (let ((buffer-undo-list t))
+              (goto-char begin)
+              (if (< emacs-major-version 27)
+                  ;; Don't use the workaround for CC-mode's cache,
+                  ;; since it was presumably a bug in CC-mode, so either
+                  ;; it's fixed already, or it should get fixed.
+                  (progn
+                    (insert content)
+                    (narrow-to-region begin (point))
+                    (goto-char (point-min))
+                    (yas--snippet-parse-create snippet))
+                ;; Call before and after change functions manually,
+                ;; otherwise cc-mode's cache can get messed up.  Don't use
+                ;; `inhibit-modification-hooks' for that, that blocks
+                ;; overlay and text property hooks as well!  FIXME: Maybe
+                ;; use `combine-change-calls'?  (Requires Emacs 27+ though.)
+                (run-hook-with-args 'before-change-functions begin end)
+                (let ((before-change-functions nil)
+                      (after-change-functions nil))
+                  ;; Some versions of cc-mode (might be the one with Emacs
+                  ;; 24.3 only) fail when inserting snippet content in a
+                  ;; narrowed buffer, so make sure to insert before
+                  ;; narrowing.
+                  (insert content)
+                  (narrow-to-region begin (point))
+                  (goto-char (point-min))
+                  (yas--snippet-parse-create snippet))
+                (run-hook-with-args 'after-change-functions
+                                    (point-min) (point-max)
+                                    (- end begin))))
+          ;; FIXME: Use `undo-amalgamate-change-group'?
+          (when (listp buffer-undo-list)
+            (push (cons (point-min) (point-max))
+                  buffer-undo-list)))
 
         ;; Indent, collecting undo information normally.
         (yas--indent snippet)
@@ -4323,7 +4179,7 @@ Returns the newly created snippet."
         (push snippet yas--active-snippets)
         snippet))))
 
-
+
 ;;; Apropos adjacencies and "fom's":
 ;;
 ;; Once the $-constructs bits like "$n" and "${:n" are deleted in the
@@ -4433,9 +4289,9 @@ deleted."
 
 If it does, also:
 
-- call `yas--advance-start-maybe' on FOM's next fom.
+* call `yas--advance-start-maybe' on FOM's next fom.
 
-- in case FOM is field call `yas--advance-end-maybe' on its parent
+* in case FOM is field call `yas--advance-end-maybe' on its parent
   field
 
 Also, if FOM is an exit-marker, always call
@@ -4661,32 +4517,31 @@ relative to."
 The SNIPPET's markers are preserved."
   (save-excursion
     (yas--save-restriction-and-widen
-     (let* ((snippet-markers (yas--collect-snippet-markers snippet))
-            (to (set-marker (make-marker) to)))
-       (goto-char from)
-       (cl-loop for bol = (line-beginning-position)
-                for eol = (line-end-position)
-                if (or yas-also-indent-empty-lines
-                       (/= bol eol))
-                do
-                ;; Indent each non-empty line.
-                (let ((remarkers nil))
-                  (dolist (m snippet-markers)
-                    (when (and (<= bol m)
-                               (<= m eol))
-                      (push (cons m (yas--snapshot-location m bol eol))
-                            remarkers)))
-                  (unwind-protect
-                      (progn (back-to-indentation)
-                             (indent-according-to-mode))
-                    (save-restriction
-                      (narrow-to-region bol (line-end-position))
-                      (dolist (remarker remarkers)
-                        (set-marker (car remarker)
-                                    (yas--goto-saved-location
-                                     (cdr remarker)))))))
-                while (and (zerop (forward-line 1))
-                           (< (point) to)))))))
+      (let* ((snippet-markers (yas--collect-snippet-markers snippet))
+             (to (set-marker (make-marker) to)))
+        (goto-char from)
+        (cl-loop for bol = (line-beginning-position)
+                 for eol = (line-end-position)
+                 if (or yas-also-indent-empty-lines
+                        (/= bol eol))
+                 do
+                 ;; Indent each non-empty line.
+                 (let ((remarkers nil))
+                   (dolist (m snippet-markers)
+                     (when (and (<= bol m) (<= m eol))
+                       (push (cons m (yas--snapshot-location m bol eol))
+                             remarkers)))
+                   (unwind-protect
+                       (progn (back-to-indentation)
+                              (with-demoted-errors "%S"
+                                (indent-according-to-mode)))
+                     (save-restriction
+                       (narrow-to-region bol (line-end-position))
+                       (dolist (remarker remarkers)
+                         (set-marker (car remarker)
+                                     (yas--goto-saved-location (cdr remarker)))))))
+                 while (and (zerop (forward-line 1))
+                            (< (point) to)))))))
 
 (defvar yas--indent-original-column nil)
 (defun yas--indent (snippet)
@@ -4809,7 +4664,6 @@ SAVED-QUOTES is the in format returned by `yas--save-backquotes'."
                (delete-char 1))
              (set-marker marker nil))))
 
-
 (defun yas--scan-sexps (from count)
   (ignore-errors
     (save-match-data ; `scan-sexps' may modify match data.
@@ -4848,14 +4702,13 @@ SAVED-QUOTES is the in format returned by `yas--save-backquotes'."
 
 The following count as a field:
 
-- \"${n: text}\", for a numbered field with default text, as long as N is not 0;
+* \"${n: text}\", for a numbered field with default text, as long as N is not 0;
 
-- \"${n: text$(expression)}, the same with a Lisp expression;
-  this is caught with the curiously named
-`yas--multi-dollar-lisp-expression-regexp'
+* \"${n: text$(expression)}, the same with a Lisp expression; this is caught
+  with the curiously named `yas--multi-dollar-lisp-expression-regexp'
 
-- the same as above but unnumbered, (no N:) and number is calculated
-automatically.
+* the same as above but unnumbered, (no N:) and number is calculated
+  automatically.
 
 When multiple expressions are found, only the last one counts."
   ;;
@@ -4873,31 +4726,26 @@ When multiple expressions are found, only the last one counts."
                                  (point)))
              (number (and (match-string-no-properties 1)
                           (string-to-number (match-string-no-properties 1))))
-             (brand-new-field (and real-match-end-0
-                                   ;; break if on "$(" immediately
-                                   ;; after the ":", this will be
-                                   ;; caught as a mirror with
-                                   ;; transform later.
-                                   (not
-                                    (string-match-p "\\`\\$[ \t\n]*("
-                                                    (match-string-no-properties
-                                                     2)))
-                                   ;; allow ${0: some exit text}
-                                   ;; (not (and number (zerop number)))
-                                   (yas--make-field
-                                    number
-                                    (yas--make-marker (match-beginning
-                                                       2))
-                                    (yas--make-marker
-                                     (1-
-                                      real-match-end-0))
-                                    parent-field))))
-        (when brand-new-field
+             (field2 (match-string-no-properties 2))
+             (simple-fom (string-match-p "\\`[0-9]+\\'" field2))
+             (brand-new-field
+              (and ;; break if on "$(" immediately after the ":", this
+               ;; will be caught as a mirror with transform later.
+               (not (string-match-p "\\`\\$[ \t\n]*(" field2))
+               ;; allow ${0: some exit text}
+               ;; (not (and number (zerop number)))
+               (yas--make-field number
+                                (yas--make-marker (match-beginning 2))
+                                (yas--make-marker (1- real-match-end-0))
+                                parent-field))))
+        (cond
+         ((and (not number) simple-fom)
+          (yas--one-simple-fom snippet field2))
+         (brand-new-field
           (goto-char real-match-end-0)
           (push (cons (1- real-match-end-0) real-match-end-0)
                 yas--dollar-regions)
-          (push (cons (match-beginning 0)
-                      (match-beginning 2))
+          (push (cons (match-beginning 0) (match-beginning 2))
                 yas--dollar-regions)
           (push brand-new-field (yas--snippet-fields snippet))
           (save-excursion
@@ -4905,7 +4753,8 @@ When multiple expressions are found, only the last one counts."
               (narrow-to-region (yas--field-start brand-new-field)
                                 (yas--field-end brand-new-field))
               (goto-char (point-min))
-              (yas--field-parse-create snippet brand-new-field)))))))
+              (yas--field-parse-create snippet brand-new-field))))))))
+
   ;; if we entered from a parent field, now search for the
   ;; `yas--multi-dollar-lisp-expression-regexp'. This is used for
   ;; primary field transformations
@@ -4929,79 +4778,68 @@ When multiple expressions are found, only the last one counts."
                                   yas--dollar-regions))
                      (not (eq ?:
                               (char-before (1- (match-beginning 1))))))
-            (let ((lisp-expression-string
-                   (buffer-substring-no-properties (match-beginning
-                                                    1)
-                                                   real-match-end-1)))
+            (let ((lisp-expression-string (buffer-substring-no-properties (match-beginning 1)
+                                                                          real-match-end-1)))
               (setf (yas--field-transform parent-field)
-                    (yas--read-lisp
-                     (yas--restore-escapes lisp-expression-string))))
+                    (yas--read-lisp (yas--restore-escapes lisp-expression-string))))
             (push (cons (match-beginning 0) real-match-end-1)
                   yas--dollar-regions)))))))
 
 (defun yas--transform-mirror-parse-create (snippet)
   "Parse the \"${n:$(lisp-expression)}\" mirror transformations in SNIPPET."
   (while (re-search-forward yas--transform-mirror-regexp nil t)
-    (let*
-        ((real-match-end-0 (yas--scan-sexps (1+ (match-beginning 0)) 1))
-         (number (string-to-number (match-string-no-properties 1)))
-         (field (and number
-                     (not (zerop number))
-                     (yas--snippet-find-field snippet number)))
-         (brand-new-mirror
-          (and real-match-end-0
-               field
-               (yas--make-mirror (yas--make-marker (match-beginning 0))
-                                 (yas--make-marker (match-beginning 0))
-                                 (yas--read-lisp
-                                  (yas--restore-escapes
-                                   (buffer-substring-no-properties
-                                    (match-beginning
-                                     2)
-                                    (1-
-                                     real-match-end-0))))))))
+    (let* ((real-match-end-0 (yas--scan-sexps (1+ (match-beginning 0)) 1))
+           (number (string-to-number (match-string-no-properties 1)))
+           (field (and number
+                       (not (zerop number))
+                       (yas--snippet-find-field snippet number)))
+           (brand-new-mirror
+            (and real-match-end-0
+                 field
+                 (yas--make-mirror (yas--make-marker (match-beginning 0))
+                                  (yas--make-marker (match-beginning 0))
+                                  (yas--read-lisp
+                                   (yas--restore-escapes
+                                    (buffer-substring-no-properties (match-beginning 2)
+                                                                    (1- real-match-end-0))))))))
       (when brand-new-mirror
         (push brand-new-mirror
               (yas--field-mirrors field))
         (yas--calculate-simple-fom-parentage snippet brand-new-mirror)
-        (push (cons
-               (match-beginning 0)
-               real-match-end-0)
-              yas--dollar-regions)))))
+        (push (cons (match-beginning 0) real-match-end-0) yas--dollar-regions)))))
 
 (defun yas--simple-fom-create (snippet)
   "Parse the simple \"$n\" fields/mirrors/exitmarkers in SNIPPET."
   (while (re-search-forward yas--simple-mirror-regexp nil t)
-    (let ((number (string-to-number (match-string-no-properties 1))))
-      (cond ((zerop number)
-             (setf (yas--snippet-exit snippet)
-                   (yas--make-exit (yas--make-marker (match-end 0))))
-             (push (cons (match-beginning 0)
-                         (yas--exit-marker
-                          (yas--snippet-exit snippet)))
-                   yas--dollar-regions))
-            (t
-             (let ((field (yas--snippet-find-field snippet number))
-                   (fom))
-               (if field
-                   (push
-                    (setq fom (yas--make-mirror
-                               (yas--make-marker (match-beginning 0))
-                               (yas--make-marker (match-beginning 0))
-                               nil))
-                    (yas--field-mirrors field))
+    (yas--one-simple-fom snippet (match-string-no-properties 1))))
+
+(defun yas--one-simple-fom (snippet numstring)
+  (let ((number (string-to-number numstring)))
+    (cond ((zerop number)
+           (setf (yas--snippet-exit snippet)
+                 (yas--make-exit (yas--make-marker (match-end 0))))
+           (push (cons (match-beginning 0)
+                       (yas--exit-marker (yas--snippet-exit snippet)))
+                 yas--dollar-regions))
+          (t
+           (let ((field (yas--snippet-find-field snippet number))
+                 (fom))
+             (if field
                  (push
-                  (setq fom (yas--make-field number
-                                             (yas--make-marker
-                                              (match-beginning 0))
-                                             (yas--make-marker
-                                              (match-beginning 0))
-                                             nil))
-                  (yas--snippet-fields snippet)))
-               (yas--calculate-simple-fom-parentage snippet fom))
-             (push (cons (match-beginning 0)
-                         (match-end 0))
-                   yas--dollar-regions))))))
+                  (setq fom (yas--make-mirror
+                             (yas--make-marker (match-beginning 0))
+                             (yas--make-marker (match-beginning 0))
+                             nil))
+                  (yas--field-mirrors field))
+               (push
+                (setq fom (yas--make-field number
+                                           (yas--make-marker (match-beginning 0))
+                                           (yas--make-marker (match-beginning 0))
+                                           nil))
+                (yas--snippet-fields snippet)))
+             (yas--calculate-simple-fom-parentage snippet fom))
+           (push (cons (match-beginning 0) (match-end 0))
+                 yas--dollar-regions)))))
 
 (defun yas--delete-regions (regions)
   "Sort disjuct REGIONS by start point, then delete from the back."
@@ -5059,57 +4897,46 @@ When multiple expressions are found, only the last one counts."
 (defun yas--update-mirrors (snippet)
   "Update all the mirrors of SNIPPET."
   (yas--save-restriction-and-widen
-   (save-excursion
-     (let ((f-ms (yas--snippet-field-mirrors snippet)))
-       (cl-loop
-        for (field . mirror) in f-ms
-        ;; Before updating a mirror with a parent-field, maybe advance
-        ;; its start (#290).
-        do
-        (let ((parent-field (yas--mirror-parent-field mirror)))
-          (when parent-field
-            (yas--advance-start-maybe mirror
-                                      (yas--fom-start parent-field))))
-                                      ;; Update this mirror.
-        do (yas--mirror-update-display mirror field)
-        ;; `yas--place-overlays' is needed since the active field and
-        ;; protected overlays might have been changed because of insertions
-        ;; in `yas--mirror-update-display'.
-        do
-        (let ((active-field (yas--snippet-active-field snippet)))
-          (when active-field (yas--place-overlays snippet active-field))))
-          ;; Delay indenting until we're done all mirrors.  We must do
-          ;; this to avoid losing whitespace between fields that are
-          ;; still empty (i.e., they will be non-empty after updating).
-       (yas--indent-mirrors-of-snippet snippet f-ms)))))
+    (save-excursion
+      (let ((f-ms (yas--snippet-field-mirrors snippet)))
+        (cl-loop
+         for (field . mirror) in f-ms
+         ;; Before updating a mirror with a parent-field, maybe advance
+         ;; its start (#290).
+         do (let ((parent-field (yas--mirror-parent-field mirror)))
+              (when parent-field
+                (yas--advance-start-maybe mirror (yas--fom-start parent-field))))
+         ;; Update this mirror.
+         do (yas--mirror-update-display mirror field)
+         ;; `yas--place-overlays' is needed since the active field and
+         ;; protected overlays might have been changed because of insertions
+         ;; in `yas--mirror-update-display'.
+         do (let ((active-field (yas--snippet-active-field snippet)))
+              (when active-field (yas--place-overlays snippet active-field))))
+        ;; Delay indenting until we're done all mirrors.  We must do
+        ;; this to avoid losing whitespace between fields that are
+        ;; still empty (i.e., they will be non-empty after updating).
+        (yas--indent-mirrors-of-snippet snippet f-ms)))))
 
 (defun yas--mirror-update-display (mirror field)
   "Update MIRROR according to FIELD (and mirror transform)."
+
   (let* ((mirror-parent-field (yas--mirror-parent-field mirror))
-         (reflection (and
-                      (not (and mirror-parent-field
-                                (yas--field-modified-p mirror-parent-field)))
-                      (or (yas--apply-transform mirror field 'empty-on-nil)
-                          (yas--field-text-for-display field)))))
+         (reflection (and (not (and mirror-parent-field
+                                    (yas--field-modified-p mirror-parent-field)))
+                          (or (yas--apply-transform mirror field 'empty-on-nil)
+                              (yas--field-text-for-display field)))))
     (when (and reflection
-               (not
-                (string=
-                 reflection (buffer-substring-no-properties (yas--mirror-start
-                                                             mirror)
-                                                            (yas--mirror-end
-                                                             mirror)))))
+               (not (string= reflection (buffer-substring-no-properties (yas--mirror-start mirror)
+                                                                        (yas--mirror-end mirror)))))
       (goto-char (yas--mirror-start mirror))
       (let ((yas--inhibit-overlay-hooks t))
         (insert reflection))
-      (if (> (yas--mirror-end mirror)
-             (point))
-          (delete-region (point)
-                         (yas--mirror-end mirror))
-        (set-marker (yas--mirror-end mirror)
-                    (point))
-        (yas--advance-start-maybe (yas--mirror-next mirror)
-                                  (point))
-                                  ;; super-special advance
+      (if (> (yas--mirror-end mirror) (point))
+          (delete-region (point) (yas--mirror-end mirror))
+        (set-marker (yas--mirror-end mirror) (point))
+        (yas--advance-start-maybe (yas--mirror-next mirror) (point))
+        ;; super-special advance
         (yas--advance-end-of-parents-maybe mirror-parent-field (point))))))
 
 (defun yas--field-update-display (field)
@@ -5117,72 +4944,50 @@ When multiple expressions are found, only the last one counts."
   (when (yas--field-transform field)
     (let ((transformed (and (not (eq (yas--field-number field) 0))
                             (yas--apply-transform field field))))
-      (when
-          (and transformed
-               (not
-                (string= transformed
-                         (buffer-substring-no-properties
-                          (yas--field-start field)
-                          (yas--field-end
-                           field)))))
+      (when (and transformed
+                 (not (string= transformed (buffer-substring-no-properties (yas--field-start field)
+                                                                           (yas--field-end field)))))
         (setf (yas--field-modified-p field) t)
         (goto-char (yas--field-start field))
         (let ((yas--inhibit-overlay-hooks t))
           (insert transformed)
-          (if (> (yas--field-end field)
-                 (point))
-              (delete-region (point)
-                             (yas--field-end field))
-            (set-marker (yas--field-end field)
-                        (point))
-            (yas--advance-start-maybe (yas--field-next field)
-                                      (point)))
+          (if (> (yas--field-end field) (point))
+              (delete-region (point) (yas--field-end field))
+            (set-marker (yas--field-end field) (point))
+            (yas--advance-start-maybe (yas--field-next field) (point)))
           t)))))
 
+
 ;;; Post-command hook:
 ;;
 (defun yas--post-command-handler ()
   "Handles various yasnippet conditions after each command."
-  (when (and yas--watch-auto-fill-backtrace
-             (fboundp 'backtrace--print-frame)
-             (null yas--original-auto-fill-function)
-             (eq auto-fill-function 'yas--auto-fill))
-    (lwarn '(yasnippet auto-fill bug) :error
-           "`yas--original-auto-fill-function' unexpectedly nil! Please report this backtrace\n%S"
-           (with-output-to-string
-             (mapc #'backtrace--print-frame
-                   yas--watch-auto-fill-backtrace)))
-                   ;; Don't pop up more than once in a session (still log though).
-    (defvar warning-suppress-types) ; `warnings' is autoloaded by `lwarn'.
-    (add-to-list 'warning-suppress-types '(yasnippet auto-fill bug)))
   (yas--do-todo-snippet-indent)
   (condition-case err
       (progn (yas--finish-moving-snippets)
              (cond ((eq 'undo this-command)
-             ;;
-             ;; After undo revival the correct field is sometimes not
-             ;; restored correctly, this condition handles that
-             ;;
-                    (let*
-                        ((snippet (car (yas-active-snippets)))
-                         (target-field
-                          (and snippet
-                               (cl-find-if-not
-                                (lambda (field)
-                                  (yas--field-probably-deleted-p snippet field))
-                                (remq nil
-                                      (cons
-                                       (yas--snippet-active-field snippet)
-                                       (yas--snippet-fields snippet)))))))
+                    ;;
+                    ;; After undo revival the correct field is sometimes not
+                    ;; restored correctly, this condition handles that
+                    ;;
+                    (let* ((snippet (car (yas-active-snippets)))
+                           (target-field
+                            (and snippet
+                                 (cl-find-if-not
+                                  (lambda (field)
+                                    (yas--field-probably-deleted-p snippet field))
+                                  (remq nil
+                                        (cons (yas--snippet-active-field snippet)
+                                              (yas--snippet-fields snippet)))))))
                       (when target-field
                         (yas--move-to-field snippet target-field))))
                    ((not (yas--undo-in-progress))
-                   ;; When not in an undo, check if we must commit the snippet
-                   ;; (user exited it).
+                    ;; When not in an undo, check if we must commit the snippet
+                    ;; (user exited it).
                     (yas--check-commit-snippet))))
-    ((debug error)
-     (signal (car err)
-             (cdr err)))))
+    ;; FIXME: Why?
+    ((debug error) (signal (car err) (cdr err)))))
+
 ;;; Fancy docs:
 ;;
 ;; The docstrings for some functions are generated dynamically
@@ -5194,17 +4999,15 @@ When multiple expressions are found, only the last one counts."
   "A doc synthesizer for `yas--expand-from-trigger-key-doc'."
   (let* ((yas-fallback-behavior (and context yas-fallback-behavior))
          (fallback-description
-          (cond
-           ((eq yas-fallback-behavior 'call-other-command)
-            (let* ((fallback (yas--keybinding-beyond-yasnippet)))
-              (or (and
-                   fallback
-                   (format "call command `%s'."
-                           (pp-to-string fallback)))
-                  "do nothing (`yas-expand' doesn't override\nanything).")))
-           ((eq yas-fallback-behavior 'return-nil)
-            "do nothing.")
-           (t "defer to `yas-fallback-behavior' (which see)."))))
+          (cond ((eq yas-fallback-behavior 'call-other-command)
+                 (let* ((fallback (yas--keybinding-beyond-yasnippet)))
+                   (or (and fallback
+                            (format "call command `%s'."
+                                    (pp-to-string fallback)))
+                       "do nothing (`yas-expand' doesn't override\nanything).")))
+                ((eq yas-fallback-behavior 'return-nil)
+                 "do nothing.")
+                (t "defer to `yas-fallback-behavior' (which see)."))))
     (concat "Expand a snippet before point. If no snippet
 expansion is possible, "
             fallback-description
@@ -5216,24 +5019,22 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
 (defun yas--expand-from-keymap-doc (context)
   "A doc synthesizer for `yas--expand-from-keymap-doc'."
   (add-hook 'temp-buffer-show-hook #'yas--snippet-description-finish-runonce)
-  (concat
-   "Expand/run snippets from keymaps, possibly falling back to original binding.\n"
-   (when (and context (eq this-command 'describe-key))
-     (let* ((vec (this-single-command-keys))
-            (templates (cl-mapcan (lambda (table)
-                                    (yas--fetch table vec))
-                                  (yas--get-snippet-tables)))
-            (yas--direct-keymaps nil)
-            (fallback (key-binding vec)))
-       (concat "In this case, "
-               (when templates
-                 (concat "these snippets are bound to this key:\n"
-                         (yas--template-pretty-list templates)
-                         "\n\nIf none of these expands, "))
-               (or (and fallback
-                        (format "fallback `%s' will be called."
-                                (pp-to-string fallback)))
-                   "no fallback keybinding is called."))))))
+  (concat "Expand/run snippets from keymaps, possibly falling back to original binding.\n"
+          (when (and context (eq this-command 'describe-key))
+            (let* ((vec (this-single-command-keys))
+                   (templates (cl-mapcan (lambda (table)
+                                           (yas--fetch table vec))
+                                         (yas--get-snippet-tables)))
+                   (yas--direct-keymaps nil)
+                   (fallback (key-binding vec)))
+              (concat "In this case, "
+                      (when templates
+                        (concat "these snippets are bound to this key:\n"
+                                (yas--template-pretty-list templates)
+                                "\n\nIf none of these expands, "))
+                      (or (and fallback
+                               (format "fallback `%s' will be called." (pp-to-string fallback)))
+                          "no fallback keybinding is called."))))))
 
 (defun yas--template-pretty-list (templates)
   (let ((acc)
@@ -5247,7 +5048,7 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
 (define-button-type 'help-snippet-def
   :supertype 'help-xref
   'help-function (lambda (template) (yas--visit-snippet-file-1 template))
-  'help-echo (purecopy "mouse-2, RET: find snippets's definition"))
+  'help-echo "mouse-2, RET: find snippets's definition")
 
 (defun yas--snippet-description-finish-runonce ()
   "Final adjustments for the help buffer when snippets are concerned."
@@ -5258,22 +5059,20 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
 (defun yas--create-snippet-xrefs ()
   (save-excursion
     (goto-char (point-min))
-    (while (search-forward-regexp "\\\\\\\\snippet[\s\t]+`\\([^']+\\)'" nil t)
+    (while (search-forward-regexp "\\\\\\\\snippet[ \s\t]+`\\([^']+\\)'" nil t)
       (let ((template (get-text-property (match-beginning 1)
                                          'yasnippet)))
         (when template
           (help-xref-button 1 'help-snippet-def template)
-          (delete-region (match-end 1)
-                         (match-end 0))
-          (delete-region (match-beginning 0)
-                         (match-beginning 1)))))))
+          (delete-region (match-end 1) (match-end 0))
+          (delete-region (match-beginning 0) (match-beginning 1)))))))
 
 ;;; Eldoc configuration.
 (eldoc-add-command 'yas-next-field-or-maybe-expand
                    'yas-next-field 'yas-prev-field
                    'yas-expand 'yas-expand-from-keymap
                    'yas-expand-from-trigger-key)
-
+
 ;;; Utils
 
 (defvar yas-verbosity 3
@@ -5292,7 +5091,7 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
 (defun yas--format (format-control &rest format-args)
   (apply #'format (concat "[yas] " format-control) format-args))
 
-
+
 ;;; Unloading
 
 (defvar unload-function-defs-list) ; loadhist.el
@@ -5327,99 +5126,118 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
   (yas-global-mode 1))
 
 (defvar yas--backported-syms '(;; `defcustom's
-                               ;;
-                               yas-snippet-dirs
-                               yas-prompt-functions
-                               yas-indent-line
-                               yas-also-auto-indent-first-line
-                               yas-snippet-revival
-                               yas-triggers-in-field
-                               yas-fallback-behavior
-                               yas-choose-keys-first
-                               yas-choose-tables-first
-                               yas-use-menu
-                               yas-trigger-symbol
-                               yas-wrap-around-region
-                               yas-good-grace
-                               yas-visit-from-menu
-                               yas-expand-only-for-last-commands
-                               yas-field-highlight-face
-                               ;; these vars can be customized as well
-                               ;;
-                               yas-keymap
-                               yas-verbosity
-                               yas-extra-modes
-                               yas-key-syntaxes
-                               yas-after-exit-snippet-hook
-                               yas-before-expand-snippet-hook
-                               yas-buffer-local-condition
-                               yas-dont-activate
-                               ;; prompting functions
-                               ;;
-                               yas-x-prompt
-                               yas-ido-prompt
-                               yas-no-prompt
-                               yas-completing-prompt
-                               yas-dropdown-prompt
-                               ;; interactive functions
-                               ;;
-                               yas-expand
-                               yas-minor-mode
-                               yas-global-mode
-                               yas-direct-keymaps-reload
-                               yas-minor-mode-on
-                               yas-load-directory
-                               yas-reload-all
-                               yas-compile-directory
-                               yas-recompile-all
-                               yas-about
-                               yas-expand-from-trigger-key
-                               yas-expand-from-keymap
-                               yas-insert-snippet
-                               yas-visit-snippet-file
-                               yas-new-snippet
-                               yas-load-snippet-buffer
-                               yas-tryout-snippet
-                               yas-describe-tables
-                               yas-next-field-or-maybe-expand
-                               yas-next-field
-                               yas-prev-field
-                               yas-abort-snippet
-                               yas-exit-snippet
-                               yas-exit-all-snippets
-                               yas-skip-and-clear-or-delete-char
-                               yas-initialize
-                               ;; symbols that I "exported" for use
-                               ;; in snippets and hookage
-                               ;;
-                               yas-expand-snippet
-                               yas-define-snippets
-                               yas-define-menu
-                               yas-snippet-beg
-                               yas-snippet-end
-                               yas-modified-p
-                               yas-moving-away-p
-                               yas-substr
-                               yas-choose-value
-                               yas-key-to-value
-                               yas-throw
-                               yas-verify-value
-                               yas-field-value
-                               yas-text
-                               yas-selected-text
-                               yas-default-from-field
-                               yas-inside-string
-                               yas-unimplemented
-                               yas-define-condition-cache
-                               yas-hippie-try-expand)
+                             ;;
+                             yas-snippet-dirs
+                             yas-prompt-functions
+                             yas-indent-line
+                             yas-also-auto-indent-first-line
+                             yas-snippet-revival
+                             yas-triggers-in-field
+                             yas-fallback-behavior
+                             yas-choose-keys-first
+                             yas-choose-tables-first
+                             yas-use-menu
+                             yas-trigger-symbol
+                             yas-wrap-around-region
+                             yas-good-grace
+                             yas-visit-from-menu
+                             yas-expand-only-for-last-commands
+                             yas-field-highlight-face
+
+                             ;; these vars can be customized as well
+                             ;;
+                             yas-keymap
+                             yas-verbosity
+                             yas-extra-modes
+                             yas-key-syntaxes
+                             yas-after-exit-snippet-hook
+                             yas-before-expand-snippet-hook
+                             yas-buffer-local-condition
+                             yas-dont-activate
+
+                             ;; prompting functions
+                             ;;
+                             yas-x-prompt
+                             yas-ido-prompt
+                             yas-no-prompt
+                             yas-completing-prompt
+                             yas-dropdown-prompt
+
+                             ;; interactive functions
+                             ;;
+                             yas-expand
+                             yas-minor-mode
+                             yas-global-mode
+                             yas-direct-keymaps-reload
+                             yas-minor-mode-on
+                             yas-load-directory
+                             yas-reload-all
+                             yas-compile-directory
+                             yas-recompile-all
+                             yas-about
+                             yas-expand-from-trigger-key
+                             yas-expand-from-keymap
+                             yas-insert-snippet
+                             yas-visit-snippet-file
+                             yas-new-snippet
+                             yas-load-snippet-buffer
+                             yas-tryout-snippet
+                             yas-describe-tables
+                             yas-next-field-or-maybe-expand
+                             yas-next-field
+                             yas-prev-field
+                             yas-abort-snippet
+                             yas-exit-snippet
+                             yas-exit-all-snippets
+                             yas-skip-and-clear-or-delete-char
+                             yas-initialize
+
+                             ;; symbols that I "exported" for use
+                             ;; in snippets and hookage
+                             ;;
+                             yas-expand-snippet
+                             yas-define-snippets
+                             yas-define-menu
+                             yas-snippet-beg
+                             yas-snippet-end
+                             yas-modified-p
+                             yas-moving-away-p
+                             yas-substr
+                             yas-choose-value
+                             yas-key-to-value
+                             yas-throw
+                             yas-verify-value
+                             yas-field-value
+                             yas-text
+                             yas-selected-text
+                             yas-default-from-field
+                             yas-inside-string
+                             yas-unimplemented
+                             yas-define-condition-cache
+                             yas-hippie-try-expand
+
+                             ;; debug definitions
+                             ;; yas-debug-snippet-vars
+                             ;; yas-exterminate-package
+                             ;; yas-debug-test
+
+                             ;; testing definitions
+                             ;; yas-should-expand
+                             ;; yas-should-not-expand
+                             ;; yas-mock-insert
+                             ;; yas-make-file-or-dirs
+                             ;; yas-variables
+                             ;; yas-saving-variables
+                             ;; yas-call-with-snippet-dirs
+                             ;; yas-with-snippet-dirs
+)
   "Backported yasnippet symbols.
 
 They are mapped to \"yas/*\" variants.")
 
 (when yas-alias-to-yas/prefix-p
   (dolist (sym yas--backported-syms)
-    (let ((backported (intern (replace-regexp-in-string "\\`yas-" "yas/"
-                                                        (symbol-name sym)))))
+    (let ((backported (intern (replace-regexp-in-string "\\`yas-" "yas/" (symbol-name sym)))))
       (when (boundp sym)
         (make-obsolete-variable backported sym "yasnippet 0.8")
         (defvaralias backported sym))
@@ -5445,245 +5263,10 @@ i.e. the ones with \"yas-\" single dash prefix. I will try to
 keep them in future yasnippet versions and other elisp libraries
 can more or less safely rely upon them.")
 
-(defun yasnippet--read-with (fn &optional transform-fn)
-  "Collect sexps from buffer if they match FN, optionally transforming them.
-
-Argument FN is a function that takes one argument and returns non-nil if the
-sexp should be included.
-
-Optional argument TRANSFORM-FN is a function that takes one argument and returns
-the transformed sexp."
-  (let ((sexps)
-        (sexp))
-    (save-excursion
-      (goto-char (point-min))
-      (while (setq sexp (ignore-errors (read (current-buffer))))
-        (when (funcall fn sexp)
-          (push (if transform-fn
-                    (funcall transform-fn sexp)
-                  sexp)
-                sexps))))
-    sexps))
-
-(defun yasnippet--common-prefix (s1 s2)
-  "Find common prefix of strings S1 and S2.
-
-Argument S1 is a string to compare with S2.
-
-Argument S2 is a string to compare with S1."
-  (declare (pure t)
-           (side-effect-free t))
-  (let ((search-length (min (length s1)
-                            (length s2)))
-        (i 0))
-    (while (and (< i search-length)
-                (= (aref s1 i)
-                   (aref s2 i)))
-      (setq i (1+ i)))
-    (substring s1 0 i)))
-
-(defun yasnippet--get-def-names ()
-  "Extract defined symbol names from buffer's Lisp code."
-  (let ((syms))
-    (yasnippet--read-with (lambda (sexp)
-                         (pcase sexp
-                           (`(,(or 'defun 'cl-defun 'defmacro 'cl-defmacro)
-                              ,(and (pred (symbolp))
-                                sym
-                                (guard (not (memq sym '(t nil)))))
-                              ,(pred (listp))
-                              . ,_)
-                            (push (symbol-name sym) syms))
-                           (`(,(or 'defvar 'defvar-local 'defvar-keymap
-                                'defcustom)
-                              ,(and (pred (symbolp))
-                                sym
-                                (guard (not (memq sym '(t nil)))))
-                              . ,_)
-                            (push (symbol-name sym) syms)))))
-    syms))
-
-(defun yasnippet--provided-name ()
-  "Extract provided feature name from Emacs Lisp code."
-  (let ((parse-sexp-ignore-comments t)
-        (found))
-    (save-excursion
-      (goto-char (point-max))
-      (with-syntax-table emacs-lisp-mode-syntax-table
-        (while
-            (when (and (not found)
-                       (condition-case nil
-                           (progn (backward-list) t)
-                         (error nil)))
-              (when-let* ((item (ignore-errors (sexp-at-point))))
-                (pcase item
-                  (`(provide (quote ,(and (pred (symbolp)) sym)) . ,_)
-                   (setq found (symbol-name sym))))))))
-      found)))
-
-(defun yasnippet-guess-elisp-prefix-id ()
-  "Guess and return the common prefix for definition names."
-  (or (yasnippet--provided-name)
-      (let ((prefix (or
-                     (let ((strings (yasnippet--get-def-names)))
-                       (seq-reduce (lambda (acc it)
-                                     (let ((prefix
-                                            (yasnippet--common-prefix acc it)))
-                                       (if (string-empty-p prefix)
-                                           acc
-                                         prefix)))
-                                   strings
-                                   (pop strings)))
-                     (replace-regexp-in-string
-                      "[][\s\t\n\r\f*'\")(]+"
-                      (lambda (s)
-                        (if (string-empty-p (string-trim s)) "-" ""))
-                      (file-name-base (buffer-name))))))
-        (replace-regexp-in-string "[-]+$" ""
-                                  prefix))))
-(defun yasnippet--get-region ()
-  "Return region's text if active, without text properties."
-  (and (region-active-p)
-       (buffer-substring-no-properties
-        (region-beginning)
-        (region-end))))
-
-(defun yasnippet--elisp-transform-new-snippet ()
-  "Transforms snippet text, handling prefix and backticks."
-  (let ((prefix (yasnippet-guess-elisp-prefix-id))
-        (str (yasnippet--get-region))
-        (key)
-        (name))
-    (when str
-      (with-temp-buffer
-        (insert
-         (if prefix
-             (replace-regexp-in-string
-              (concat "\\_<\\(" (regexp-quote prefix) "\\)\\>")
-              "$1"
-              str)
-           str))
-        (while (re-search-backward
-                "`"
-                nil t 1)
-          (insert "\\"))
-        (goto-char (point-min))
-        (when (re-search-forward "\\$1[-]*\\([a-z][^\s\t\n]+\\)" nil t 1)
-          (setq name (match-string-no-properties 1))
-          (setq key (yasnippet--make-abbr (yas--key-from-desc name))))
-        (list key name (buffer-string))))))
-
-
-(defun yasnippet--make-abbr (text)
-  "Remove vowels from TEXT unless it start with a vowel.
-
-Argument TEXT is the string to process."
-  (cond ((string-match-p "^[aeiouy]" text)
-         text)
-        (t (replace-regexp-in-string "[aeiouy]" "" text))))
-
-(defun yas-elisp-new-snippet ()
-  "Create a new snippet with optional predefined content and metadata."
-  (interactive "P")
-  (pcase-let ((`(,key ,name ,str)
-               (yasnippet--elisp-transform-new-snippet)))
-    (if (not str)
-        (yas-new-snippet)
-      (let* ((header (string-join (list "# -*- mode: snippet -*-"
-                                        (format "# name: %s" (or name ""))
-                                        (format "# key: %s" (or key
-                                                                ""))
-                                        "# --")
-                                  "\n"))
-             (guessed-directories (yas--guess-snippet-directories))
-             (yas-selected-text (or yas-selected-text
-                                    (and (region-active-p)
-                                         (buffer-substring-no-properties
-                                          (region-beginning)
-                                          (region-end))))))
-        (switch-to-buffer yas-new-snippet-buffer-name)
-        (erase-buffer)
-        (kill-all-local-variables)
-        (snippet-mode)
-        (yas-minor-mode 1)
-        (set (make-local-variable 'yas--guessed-modes)
-             (mapcar (lambda (d)
-                       (yas--table-mode (car d)))
-                     guessed-directories))
-        (set (make-local-variable 'default-directory)
-             (car (cdr (car guessed-directories))))
-        (goto-char (point-min))
-        (insert
-         header)
-        (newline 2)
-        (save-excursion
-          (insert str))))))
-
-(defun yasnippet-completing-read-annotated (prompt alist)
-  "Read a string with completion and annotations from a given ALIST.
-
-Argument PROMPT is a string used to prompt the user for input.
-
-Argument ALIST is a list of items to choose from, where each item can be
-a string, a cons cell, or a symbol."
-  (let* ((alist (remove nil
-                        (mapcar (lambda (it)
-                                  (cond ((not it)
-                                         it)
-                                        ((stringp it)
-                                         (list it))
-                                        ((consp it)
-                                         (cons
-                                          (if (stringp (car it))
-                                              (car it)
-                                            (format "%s" (car it)))
-                                          (cdr it)))
-                                        ((symbolp it)
-                                         (list (format "%s" it)))))
-                                alist)))
-         (longest
-          (propertize " " 'display
-                      (list 'space :align-to
-                            (apply #'max
-                                   (or
-                                    (mapcar
-                                     (lambda (it)
-                                       (length (car it)))
-                                     alist)
-                                    (list 10))))))
-         (annotf (lambda (str)
-                   (when-let* ((descr (cdr (assoc str alist)))
-                               (descr
-                                (cond ((and (proper-list-p descr)
-                                            (= 1 (length descr)))
-                                       (car descr))
-                                      (t descr))))
-                     (concat longest " "
-                             (if (stringp descr)
-                                 descr
-                               (format "%s" descr)))))))
-    (completing-read prompt
-                     (lambda (str pred action)
-                       (if (eq action 'metadata)
-                           `(metadata
-                             (annotation-function . ,annotf))
-                         (complete-with-action action alist str pred))))))
-
-
-
-;;;###autoload
-(defun yas-snippet-dwim ()
-  "Activate `yas-minor-mode' and insert a snippet interactively."
-  (interactive)
-  (unless (bound-and-true-p yas-minor-mode)
-    (yas-minor-mode 1))
-  (call-interactively (if (and (eq completing-read-function
-                                   'ivy-completing-read)
-                               (fboundp 'ivy-yasnippet))
-                          #'ivy-yasnippet
-                        #'yas-insert-snippet)))
-
 
-
 (provide 'yasnippet)
+;; Local Variables:
+;; coding: utf-8
+;; indent-tabs-mode: nil
+;; End:
 ;;; yasnippet.el ends here
