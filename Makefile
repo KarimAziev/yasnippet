@@ -7,8 +7,7 @@ ERROR_ON_WARN=nil
 
 LOAD_PATH=-L .
 
-ELFILES := yasnippet.el yasnippet-tests.el \
-	yasnippet-extras.el yasnippet-extras-tests.el
+ELFILES := yasnippet.el yasnippet-tests.el yasnippet-extras-tests.el
 ELCFILES := $(ELFILES:.el=.elc)
 
 BYTECOMP_ERROR_ON_WARN := \

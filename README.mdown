@@ -31,18 +31,16 @@ Add the following in your `.emacs` file:
 
 Add your own snippets to `~/.emacs.d/snippets` by placing files there or invoking `yas-new-snippet`.
 
-## Fork-specific command
+## Fork-specific commands
 
-This fork keeps its opinionated commands in `yasnippet-extras.el` so that
-upstream changes to the core library remain easy to merge.  Package managers
-that generate autoloads make `yas-snippet-dwim` available automatically.  For
-a manual installation, load it explicitly:
+This opinionated fork adds `yas-snippet-dwim`, which enables
+`yas-minor-mode`, then invokes `ivy-yasnippet` when Ivy is the active
+completion frontend and that command is available.  Otherwise it invokes the
+standard `yas-insert-snippet` command.
 
-    (require 'yasnippet-extras)
-
-`yas-snippet-dwim` enables `yas-minor-mode`, then invokes `ivy-yasnippet` when
-Ivy is the active completion frontend and the command is available.  Otherwise
-it invokes the standard `yas-insert-snippet` command.
+It also provides `yasnippet-completing-read-annotated` for completion tables
+with annotations and `yas-elisp-new-snippet` for turning an Emacs Lisp region
+into a new snippet template.
 
 ## Install with `package-install`
 
