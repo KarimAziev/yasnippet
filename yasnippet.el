@@ -1,4 +1,4 @@
-;;; yasnippet.el --- Yet another snippet extension for Emacs -*- lexical-binding: t; -*-
+;;; yasnippet.el --- Yet another snippet extension -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2008-2025 Free Software Foundation, Inc.
 ;; Authors: pluskid <pluskid@gmail.com>,
@@ -9,7 +9,7 @@
 ;; X-URL: https://github.com/joaotavora/yasnippet
 ;; Keywords: convenience, emulation
 ;; URL: https://github.com/joaotavora/yasnippet
-;; Package-Requires: ((cl-lib "1.0") (emacs "26.1") (eldoc "1.15.0"))
+;; Package-Requires: ((emacs "27.1") (eldoc "1.15.0"))
 ;; EmacsWiki: YaSnippetMode
 
 ;; This program is free software: you can redistribute it and/or modify
@@ -151,7 +151,7 @@
 ;;; User customizable variables
 
 (defgroup yasnippet nil
-  "Yet Another Snippet extension"
+  "Yet Another Snippet extension."
   :prefix "yas-"
   :group 'editing)
 
@@ -1127,8 +1127,7 @@ Meaning it's visiting a file under one of the mode directories in
   menu-binding-pair
   group      ;; as dictated by the #group: directive or .yas-make-groups
   perm-group ;; as dictated by `yas-define-menu'
-  table
-  )
+  table)
 
 (cl-defstruct (yas--table (:constructor yas--make-snippet-table (name)))
   "A table to store snippets for a particular mode.
@@ -2306,7 +2305,18 @@ omitted from MODE's menu, even if they're manually loaded."
         (setf (yas--template-menu-binding-pair template) (cons nil :none))))))
 
 (defun yas--define-menu-1 (table menu-keymap menu uuidhash &optional group-list)
-  "Helper for `yas-define-menu'."
+  "Build MENU keymap entries from menu, creating templates and submenus.
+
+Argument TABLE is a yasnippet template table object.
+
+Argument MENU-KEYMAP is a keymap receiving the generated MENU entries.
+
+Argument MENU is a list of menu entry triples (TYPE NAME SUBMENU).
+
+Argument UUIDHASH is a hash TABLE mapping UUID strings to templates.
+
+Optional argument GROUP-LIST is a list of group names for nesting; it
+defaults to nil."
   (cl-loop
    for (type name submenu) in (reverse menu)
    collect (cond
@@ -2383,8 +2393,7 @@ value for the first time then always returns a cached value.")
        (if (equal (car timestamp-and-value) yas--condition-cache-timestamp)
            (cdr timestamp-and-value)
          (let ((new-value (progn
-                            ,@body
-                            )))
+                            ,@body)))
            (put ',func 'yas--condition-cache (cons yas--condition-cache-timestamp new-value))
            new-value)))))
 
@@ -4549,8 +4558,11 @@ Buffer must be narrowed to BEG..END used to create the snapshot info."
     (point)))
 
 (defun yas--restore-overlay-location (ov-locations)
-  "Restores marker based on info from `yas--snapshot-overlay-location'.
-Buffer must be narrowed to BEG..END used to create the snapshot info."
+  "Move an overlay to saved start and end locations, keeping current if nil.
+
+Argument OV-LOCATIONS is a list (OVERLAY LOC-BEG LOC-END) where
+OVERLAY is an overlay and LOC-BEG and LOC-END are saved locations or
+nil."
   (cl-destructuring-bind (overlay loc-beg loc-end) ov-locations
     (move-overlay overlay
                   (if (not loc-beg) (overlay-start overlay)
@@ -4559,9 +4571,14 @@ Buffer must be narrowed to BEG..END used to create the snapshot info."
                     (yas--goto-saved-location loc-end)))))
 
 (defun yas--goto-saved-line-location (base-pos l-re-count)
-  "Move to and return point saved by `yas--snapshot-line-location'.
-Additionally requires BASE-POS to tell where the line numbers are
-relative to."
+  "Go to BASE-POS, move lines, narrow to line, then restore saved location.
+
+Argument BASE-POS is a buffer position to move point to before
+line navigation.
+
+Argument L-RE-COUNT is a list used as a mutable stack; its first
+element is a line offset consumed by `pop', and remaining elements
+are passed to `yas--goto-saved-location'."
   (goto-char base-pos)
   (forward-line (pop l-re-count))
   (save-restriction
@@ -4730,6 +4747,11 @@ SAVED-QUOTES is the in format returned by `yas--save-backquotes'."
              (set-marker marker nil))))
 
 (defun yas--scan-sexps (from count)
+  "Scan COUNT balanced expressions FROM from, ignoring errors and match data.
+
+Argument FROM is a buffer position to start scanning from.
+
+Argument COUNT is an integer specifying how many sexps to scan."
   (ignore-errors
     (save-match-data ; `scan-sexps' may modify match data.
       ;; Parse using the syntax table corresponding to the yasnippet syntax.
@@ -4756,6 +4778,7 @@ SAVED-QUOTES is the in format returned by `yas--save-backquotes'."
   (setq yas--indent-markers (nreverse yas--indent-markers)))
 
 (defun yas--scan-for-field-end ()
+  "Scan forward to find the matching end brace, recursing into nested fields."
   (while (progn (re-search-forward "\\${\\|}")
                 (when (eq (char-before) ?\{)
                   ;; Nested field.
@@ -4763,7 +4786,12 @@ SAVED-QUOTES is the in format returned by `yas--save-backquotes'."
   (point))
 
 (defun yas--field-parse-create (snippet &optional parent-field)
-  "Parse most field expressions in SNIPPET, except for the simple one \"$n\".
+  "Parse SNIPPET fields, create field objects, and attach transform expressions.
+
+Argument SNIPPET is a snippet object receiving parsed fields.
+
+Optional argument PARENT-FIELD is a field object used as the parent for
+nested fields; default nil.
 
 The following count as a field:
 
@@ -4803,24 +4831,23 @@ When multiple expressions are found, only the last one counts."
                                 (yas--make-marker (match-beginning 2))
                                 (yas--make-marker (1- real-match-end-0))
                                 parent-field))))
-        (cond
-         ((and (not number) simple-fom)
-          (yas--one-simple-fom snippet field2))
-         (brand-new-field
-          (goto-char real-match-end-0)
-          (push (cons (1- real-match-end-0) real-match-end-0)
-                yas--dollar-regions)
-          (push (cons (match-beginning 0) (match-beginning 2))
-                yas--dollar-regions)
-          (push brand-new-field (yas--snippet-fields snippet))
-          (save-excursion
-            (save-restriction
-              (narrow-to-region (yas--field-start brand-new-field)
-                                (yas--field-end brand-new-field))
-              (goto-char (point-min))
-              (yas--field-parse-create snippet brand-new-field))))))))
-
-  ;; if we entered from a parent field, now search for the
+        (cond ((and (not number) simple-fom)
+               (yas--one-simple-fom snippet field2))
+              (brand-new-field
+               (goto-char real-match-end-0)
+               (push (cons (1- real-match-end-0) real-match-end-0)
+                     yas--dollar-regions)
+               (push (cons (match-beginning 0)
+                           (match-beginning 2))
+                     yas--dollar-regions)
+               (push brand-new-field (yas--snippet-fields snippet))
+               (save-excursion
+                 (save-restriction
+                   (narrow-to-region (yas--field-start brand-new-field)
+                                     (yas--field-end brand-new-field))
+                   (goto-char (point-min))
+                   (yas--field-parse-create snippet brand-new-field))))))))
+                                        ; ; if we entered from a parent field, now search for the
   ;; `yas--multi-dollar-lisp-expression-regexp'. This is used for
   ;; primary field transformations
   ;;
@@ -4843,10 +4870,14 @@ When multiple expressions are found, only the last one counts."
                                   yas--dollar-regions))
                      (not (eq ?:
                               (char-before (1- (match-beginning 1))))))
-            (let ((lisp-expression-string (buffer-substring-no-properties (match-beginning 1)
-                                                                          real-match-end-1)))
+            (let
+                ((lisp-expression-string
+                  (buffer-substring-no-properties (match-beginning
+                                                   1)
+                                                  real-match-end-1)))
               (setf (yas--field-transform parent-field)
-                    (yas--read-lisp (yas--restore-escapes lisp-expression-string))))
+                    (yas--read-lisp
+                     (yas--restore-escapes lisp-expression-string))))
             (push (cons (match-beginning 0) real-match-end-1)
                   yas--dollar-regions)))))))
 
@@ -4886,6 +4917,13 @@ When multiple expressions are found, only the last one counts."
     (yas--one-simple-fom snippet (match-string-no-properties 1))))
 
 (defun yas--one-simple-fom (snippet numstring)
+  "Create an exit marker or field/mirror at match, and record its region.
+
+Argument SNIPPET is a snippet object updated with a field, mirror,
+or exit marker.
+
+Argument NUMSTRING is a string parsed to a number selecting the field
+index; \"0\" selects the exit marker."
   (let ((number (string-to-number numstring)))
     (cond ((zerop number)
            (setf (yas--snippet-exit snippet)
@@ -4922,6 +4960,12 @@ When multiple expressions are found, only the last one counts."
                   (>= (car r1) (car r2))))))
 
 (defun yas--calculate-mirror-depth (mirror &optional traversed)
+  "Compute and cache a MIRROR's nesting depth, avoiding cycles.
+
+Argument MIRROR is a mirror object whose depth is computed.
+
+Optional argument TRAVERSED is a list of mirrors already visited; it
+defaults to nil."
   (let* ((parent (yas--mirror-parent-field mirror))
          (parents-mirrors (and parent
                                (yas--field-mirrors parent))))
@@ -4938,6 +4982,10 @@ When multiple expressions are found, only the last one counts."
                     (t 0))))))
 
 (defun yas--snippet-field-mirrors (snippet)
+  "Return field-mirror pairs in SNIPPET, sorted by mirror depth descending.
+
+Argument SNIPPET is a snippet object whose fields are scanned for
+mirrors."
   ;; Make a list of (FIELD . MIRROR).
   (cl-sort
    (cl-mapcan (lambda (field)
@@ -4952,6 +5000,12 @@ When multiple expressions are found, only the last one counts."
    #'> :key (lambda (fm) (yas--calculate-mirror-depth (cdr fm)))))
 
 (defun yas--indent-mirrors-of-snippet (snippet &optional f-ms)
+  "Indent each mirror region in a SNIPPET when auto indentation is enabled.
+
+Argument SNIPPET is a yasnippet snippet object.
+
+Optional argument F-MS is a list of field-mirror cons cells; defaults
+to nil."
   ;; Indent mirrors of SNIPPET.  F-MS is the return value of
   ;; (yas--snippet-field-mirrors SNIPPET).
   (when (eq yas-indent-line 'auto)
@@ -4967,7 +5021,9 @@ When multiple expressions are found, only the last one counts."
                do (yas--indent-region beg end snippet)))))
 
 (defun yas--update-mirrors (snippet)
-  "Update all the mirrors of SNIPPET."
+  "Update SNIPPET mirrors’ positions and display, then reindent and refresh overlays.
+
+Argument SNIPPET is a snippet object whose field mirrors are updated."
   (yas--save-restriction-and-widen
    (save-excursion
      (let ((f-ms (yas--snippet-field-mirrors snippet)))
@@ -4994,7 +5050,11 @@ When multiple expressions are found, only the last one counts."
        (yas--indent-mirrors-of-snippet snippet f-ms)))))
 
 (defun yas--mirror-update-display (mirror field)
-  "Update MIRROR according to FIELD (and mirror transform)."
+  "Update MIRROR text to reflect FIELD content, applying transforms as needed.
+
+Argument MIRROR is a mirror object whose display text is updated.
+
+Argument FIELD is the field object used to compute MIRROR reflection."
   (let* ((mirror-parent-field (yas--mirror-parent-field mirror))
          (reflection (and
                       (not (and mirror-parent-field
@@ -5023,7 +5083,9 @@ When multiple expressions are found, only the last one counts."
         (yas--advance-end-of-parents-maybe mirror-parent-field (point))))))
 
 (defun yas--field-update-display (field)
-  "Much like `yas--mirror-update-display', but for fields."
+  "Update a FIELD’s text by applying its transform and replacing content.
+
+Argument FIELD is a yasnippet field object to update."
   (when (yas--field-transform field)
     (let ((transformed (and (not (eq (yas--field-number field) 0))
                             (yas--apply-transform field field))))
@@ -5088,7 +5150,10 @@ When multiple expressions are found, only the last one counts."
 (put 'yas-expand  'function-documentation
      '(yas--expand-from-trigger-key-doc t))
 (defun yas--expand-from-trigger-key-doc (context)
-  "A doc synthesizer for `yas--expand-from-trigger-key-doc'."
+  "Describe snippet expansion behavior and fallback action when no expansion occurs.
+
+Argument CONTEXT is a non-nil value enabling
+`yas-fallback-behavior' during doc generation; default nil."
   (let* ((yas-fallback-behavior (and context yas-fallback-behavior))
          (fallback-description
           (cond
@@ -5111,7 +5176,10 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
 (put 'yas-expand-from-keymap 'function-documentation
      '(yas--expand-from-keymap-doc t))
 (defun yas--expand-from-keymap-doc (context)
-  "A doc synthesizer for `yas--expand-from-keymap-doc'."
+  "Describe key-bound snippets and any fallback command for the current key.
+
+Argument CONTEXT is a non-nil value enabling extra
+`describe-key' details; default nil."
   (add-hook 'temp-buffer-show-hook #'yas--snippet-description-finish-runonce)
   (concat
    "Expand/run snippets from keymaps, possibly falling back to original binding.\n"
@@ -5182,11 +5250,24 @@ object satisfying `yas--field-p' to restrict the expansion to.")))
     (message "%s" (apply #'yas--format message args))))
 
 (defun yas--warning (format-control &rest format-args)
+  "Format a warning message, display it, and echo it at verbosity level 1.
+
+Argument FORMAT-CONTROL is a format string for `format'.
+
+Remaining arguments FORMAT-ARGS are values substituted into
+FORMAT-CONTROL by `format'."
   (let ((msg (apply #'format format-control format-args)))
     (display-warning 'yasnippet msg :warning)
     (yas--message 1 msg)))
 
 (defun yas--format (format-control &rest format-args)
+  "Prefix a format string with [yas] and format it with arguments.
+
+Argument FORMAT-CONTROL is a format string for `format', prefixed with
+\"[yas] \".
+
+Remaining arguments FORMAT-ARGS are values substituted into
+FORMAT-CONTROL by `format'."
   (apply #'format (concat "[yas] " format-control) format-args))
 
 
